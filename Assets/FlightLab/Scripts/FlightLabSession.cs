@@ -8,14 +8,17 @@ namespace LowPolyAirCombat
         [SerializeField] private FlightAircraft aircraft;
         [SerializeField] private ChaseCamera chaseCamera;
         [SerializeField] private FlightHud hud;
+        [SerializeField] private FlightMapOverlay map;
 
-        private bool paused;
+        private enum Overlay { None, Pause, Map }
+        private Overlay overlay;
 
-        public void Configure(FlightAircraft plane, ChaseCamera chase, FlightHud instruments)
+        public void Configure(FlightAircraft plane, ChaseCamera chase, FlightHud instruments, FlightMapOverlay navigation)
         {
             aircraft = plane;
             chaseCamera = chase;
             hud = instruments;
+            map = navigation;
         }
 
         private void Update()
@@ -23,12 +26,34 @@ namespace LowPolyAirCombat
             var keyboard = Keyboard.current;
             var pad = Gamepad.current;
             if (keyboard?.escapeKey.wasPressedThisFrame == true || pad?.startButton.wasPressedThisFrame == true)
-                SetPaused(!paused);
+                Show(overlay == Overlay.None ? Overlay.Pause : Overlay.None);
+            if (keyboard?.mKey.wasPressedThisFrame == true || pad?.buttonWest.wasPressedThisFrame == true)
+                Show(overlay == Overlay.Map ? Overlay.None : Overlay.Map);
             if (keyboard?.rKey.wasPressedThisFrame == true || pad?.selectButton.wasPressedThisFrame == true)
                 Restart();
 
-            if (paused)
+            if (overlay != Overlay.None)
                 return;
+
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                if (mouse.rightButton.isPressed)
+                {
+                    Vector2 motion = mouse.delta.ReadValue();
+                    chaseCamera.Orbit(new Vector2(motion.x, -motion.y) * 0.22f);
+                }
+                float scroll = mouse.scroll.ReadValue().y;
+                if (Mathf.Abs(scroll) > 0.01f)
+                    chaseCamera.Zoom(Mathf.Sign(scroll));
+            }
+            if (pad != null)
+            {
+                Vector2 orbit = pad.rightStick.ReadValue();
+                chaseCamera.Orbit(new Vector2(orbit.x, -orbit.y) * (125f * Time.deltaTime));
+            }
+            if (keyboard?.cKey.wasPressedThisFrame == true || pad?.rightStickButton.wasPressedThisFrame == true)
+                chaseCamera.Recenter();
 
             if (keyboard?.gKey.wasPressedThisFrame == true || pad?.buttonNorth.wasPressedThisFrame == true)
                 aircraft.ToggleGear();
@@ -54,20 +79,33 @@ namespace LowPolyAirCombat
 
         private static int Axis(bool positive, bool negative) => (positive ? 1 : 0) - (negative ? 1 : 0);
 
-        public void SetPaused(bool value)
+        public void SetPaused(bool value) => Show(value ? Overlay.Pause : Overlay.None);
+
+        private void Show(Overlay next)
         {
-            paused = value;
-            Time.timeScale = paused ? 0f : 1f;
-            hud.ShowPause(paused);
+            overlay = next;
+            bool frozen = next != Overlay.None;
+            aircraft.Controls = default;
+            Time.timeScale = frozen ? 0f : 1f;
+            AudioListener.pause = frozen;
+            hud.ShowPause(next == Overlay.Pause);
+            map.gameObject.SetActive(next == Overlay.Map);
         }
+
+        public void ReturnToMenu() => FlightLabNavigation.Load(FlightLabNavigation.Menu);
 
         public void Restart()
         {
             SetPaused(false);
             aircraft.ResetToRunway();
             chaseCamera.Snap();
+            aircraft.GetComponent<FlightSound>().SyncEvents();
         }
 
-        private void OnDisable() => Time.timeScale = 1f;
+        private void OnDisable()
+        {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+        }
     }
 }

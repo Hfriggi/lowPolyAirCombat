@@ -13,7 +13,10 @@ namespace LowPolyAirCombat.Editor
     public static class FlightLabSetup
     {
         internal const string Local = "Assets/FlightLab/Local";
-        private const string ScenePath = Local + "/FlightLab.unity";
+        internal const string MenuPath = Local + "/" + FlightLabNavigation.Menu + ".unity";
+        internal const string CoastPath = Local + "/" + FlightLabNavigation.Coast + ".unity";
+        internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
+        private static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
         [MenuItem("FlightLab/Abrir cena")]
@@ -22,14 +25,26 @@ namespace LowPolyAirCombat.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
-            if (File.Exists(ScenePath))
+            if (Scenes.All(File.Exists))
             {
-                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                EditorSceneManager.OpenScene(MenuPath, OpenSceneMode.Single);
                 return;
             }
 
+            PrepareFromEditor();
+        }
+
+        [MenuItem("FlightLab/Regerar cenas")]
+        public static void RebuildScenes()
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                PrepareFromEditor();
+        }
+
+        private static void PrepareFromEditor()
+        {
             string path = ResolveBundle();
-            if (!File.Exists(path))
+            if (!File.Exists(path) && !AssetDatabase.LoadAssetAtPath<GameObject>(AircraftImporter.PrefabPath))
             {
                 path = EditorUtility.OpenFilePanel("Selecione o pacote assetsGlobal Skies Collection",
                     Path.GetDirectoryName(path), "");
@@ -43,10 +58,10 @@ namespace LowPolyAirCombat.Editor
 
         public static void BuildWindows()
         {
-            if (!File.Exists(ScenePath))
+            if (!Scenes.All(File.Exists))
                 PrepareBatch();
             Directory.CreateDirectory(Path.GetDirectoryName(BuildPath));
-            var report = BuildPipeline.BuildPlayer(new[] { ScenePath }, BuildPath, BuildTarget.StandaloneWindows64, BuildOptions.None);
+            var report = BuildPipeline.BuildPlayer(Scenes, BuildPath, BuildTarget.StandaloneWindows64, BuildOptions.None);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException($"Build Windows falhou: {report.summary.result}.");
             Debug.Log($"FLIGHTLAB BUILD: {Path.GetFullPath(BuildPath)}");
@@ -67,32 +82,69 @@ namespace LowPolyAirCombat.Editor
             PlayerSettings.defaultScreenWidth = 1280;
             PlayerSettings.defaultScreenHeight = 720;
 
-            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var visual = AircraftImporter.GetOrImport(bundlePath);
+            var material = GetHudMaterial();
+            var coast = FlightLabTerrain.BuildMap(false);
+            var valley = FlightLabTerrain.BuildMap(true);
+            CreateFlightScene(visual, material, coast, false, CoastPath);
+            CreateFlightScene(visual, material, valley, true, ValleyPath);
+            CreateMenu(visual, material, coast, valley);
+            EditorBuildSettings.scenes = Scenes.Select(path => new EditorBuildSettingsScene(path, true)).ToArray();
+            AssetDatabase.SaveAssets();
+            Debug.Log("FLIGHTLAB: menu, Ilha da Bruma e Serra Âmbar preparados.");
+        }
+
+        private static void CreateFlightScene(GameObject visual, Material material, Texture2D chart, bool valley, string path)
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var environment = new GameObject("Cenário");
-            FlightLabTerrain.Create(environment.transform);
-            CreateLighting();
+            FlightLabTerrain.Create(environment.transform, valley);
+            CreateLighting(valley);
 
             var aircraft = CreateAircraft(visual);
-            var cameraObject = new GameObject("Câmera externa", typeof(Camera));
-            cameraObject.tag = "MainCamera";
-            var camera = cameraObject.GetComponent<Camera>();
-            camera.nearClipPlane = 0.2f;
-            camera.farClipPlane = 16000f;
-            camera.fieldOfView = 61f;
-            var chase = cameraObject.AddComponent<ChaseCamera>();
+            var camera = CreateCamera();
+            camera.gameObject.AddComponent<AudioListener>();
+            var chase = camera.gameObject.AddComponent<ChaseCamera>();
             chase.Configure(aircraft.transform, FlightLabTerrain.GroundMask);
             chase.Snap();
 
             var session = new GameObject("Sessão de voo").AddComponent<FlightLabSession>();
-            var hud = FlightHudBuilder.Create(aircraft, session, GetHudMaterial());
-            session.Configure(aircraft, chase, hud);
+            var hud = FlightHudBuilder.Create(aircraft, session, material);
+            var map = FlightHudBuilder.CreateMap(aircraft, valley ? "Serra Âmbar" : "Ilha da Bruma", chart, material);
+            session.Configure(aircraft, chase, hud, map);
+            SaveScene(scene, path);
+        }
 
-            if (!EditorSceneManager.SaveScene(scene, ScenePath))
-                throw new InvalidOperationException("Não foi possível salvar a cena FlightLab.");
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
-            AssetDatabase.SaveAssets();
-            Debug.Log($"FLIGHTLAB: cena pronta em {ScenePath}");
+        private static void CreateMenu(GameObject model, Material material, Texture2D coast, Texture2D valley)
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            FlightLabTerrain.Create(new GameObject("Cenário de fundo").transform, false);
+            CreateLighting(false);
+            var plane = (GameObject)PrefabUtility.InstantiatePrefab(model);
+            plane.transform.SetPositionAndRotation(new Vector3(3f, FlightLabTerrain.Surface + 2.145f, -952f),
+                Quaternion.Euler(0f, 151f, 0f) * model.transform.localRotation);
+            var camera = CreateCamera();
+            Vector3 position = new(25f, 10.8f, -977f);
+            camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(new Vector3(-10f, 7f, -951f) - position));
+            FlightHudBuilder.CreateMenu(coast, valley, material);
+            SaveScene(scene, MenuPath);
+        }
+
+        private static Camera CreateCamera()
+        {
+            var camera = new GameObject("Câmera externa").AddComponent<Camera>();
+            camera.tag = "MainCamera";
+            camera.nearClipPlane = 0.2f;
+            camera.farClipPlane = 16000f;
+            camera.fieldOfView = 57f;
+            camera.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+            return camera;
+        }
+
+        private static void SaveScene(UnityEngine.SceneManagement.Scene scene, string path)
+        {
+            if (!EditorSceneManager.SaveScene(scene, path))
+                throw new InvalidOperationException($"Não foi possível salvar {path}.");
         }
 
         private static void ConfigurePipeline()
@@ -131,24 +183,65 @@ namespace LowPolyAirCombat.Editor
             return material;
         }
 
-        private static void CreateLighting()
+        private static void CreateLighting(bool valley)
         {
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color32(142, 166, 193, 255);
-            RenderSettings.ambientEquatorColor = new Color32(130, 143, 132, 255);
-            RenderSettings.ambientGroundColor = new Color32(77, 81, 64, 255);
+            RenderSettings.ambientSkyColor = new Color32(139, 160, 177, 255);
+            RenderSettings.ambientEquatorColor = valley ? new Color32(145, 126, 108, 255) : new Color32(106, 126, 119, 255);
+            RenderSettings.ambientGroundColor = new Color32(68, 73, 68, 255);
             RenderSettings.fog = true;
-            RenderSettings.fogColor = new Color32(155, 179, 188, 255);
+            RenderSettings.fogColor = valley ? new Color32(199, 174, 150, 255) : new Color32(152, 178, 183, 255);
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.00019f;
-            RenderSettings.skybox = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Skybox.mat");
+            RenderSettings.fogDensity = valley ? 0.00016f : 0.00023f;
+            RenderSettings.skybox = Sky(valley);
             var sun = new GameObject("Sol").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.color = new Color32(255, 230, 190, 255);
-            sun.intensity = 1.55f;
+            sun.color = valley ? new Color32(255, 218, 173, 255) : new Color32(252, 241, 222, 255);
+            sun.intensity = valley ? 1.35f : 1.16f;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(39f, -40f, 0f);
+            sun.transform.rotation = Quaternion.Euler(valley ? 26f : 33f, valley ? 142f : -53f, 0f);
             RenderSettings.sun = sun;
+            var volume = new GameObject("Cor e brilho").AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = PostProcessing();
+        }
+
+        private static VolumeProfile PostProcessing()
+        {
+            const string path = Local + "/WorldPost.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile)
+                return profile;
+
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            AssetDatabase.CreateAsset(profile, path);
+            var bloom = profile.Add<Bloom>(true);
+            bloom.threshold.Override(1.05f);
+            bloom.intensity.Override(0.17f);
+            AssetDatabase.AddObjectToAsset(bloom, profile);
+            var color = profile.Add<ColorAdjustments>(true);
+            color.contrast.Override(6f);
+            color.saturation.Override(-8f);
+            AssetDatabase.AddObjectToAsset(color, profile);
+            EditorUtility.SetDirty(profile);
+            return profile;
+        }
+
+        private static Material Sky(bool valley)
+        {
+            string path = Local + (valley ? "/ValleySky.mat" : "/CoastSky.mat");
+            var sky = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!sky)
+            {
+                sky = new Material(Shader.Find("Skybox/Procedural"));
+                AssetDatabase.CreateAsset(sky, path);
+            }
+            sky.SetColor("_SkyTint", valley ? new Color32(152, 126, 105, 255) : new Color32(112, 141, 158, 255));
+            sky.SetColor("_GroundColor", RenderSettings.fogColor);
+            sky.SetFloat("_AtmosphereThickness", valley ? 1.22f : 1.05f);
+            sky.SetFloat("_Exposure", 0.91f);
+            EditorUtility.SetDirty(sky);
+            return sky;
         }
 
         private static FlightAircraft CreateAircraft(GameObject prefab)
@@ -181,6 +274,8 @@ namespace LowPolyAirCombat.Editor
             var aircraft = root.AddComponent<FlightAircraft>();
             aircraft.Configure(FlightLabTerrain.GroundMask, gearParts,
                 new Vector3(0f, -1.14f, 3.57f), new Vector3(-1.42f, -1.14f, -1.80f), new Vector3(1.42f, -1.14f, -1.80f));
+            root.AddComponent<FlightSound>().Configure(aircraft);
+            FlightExhaustBuilder.Create(aircraft, visual.transform);
             return aircraft;
         }
 

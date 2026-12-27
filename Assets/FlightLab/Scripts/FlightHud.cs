@@ -41,7 +41,12 @@ namespace LowPolyAirCombat
             restart.onClick.AddListener(session.Restart);
         }
 
-        public void ShowPause(bool visible) => pausePanel.SetActive(visible);
+        public void ShowPause(bool visible)
+        {
+            pausePanel.SetActive(visible);
+            if (visible && UnityEngine.EventSystems.EventSystem.current)
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(resume.gameObject);
+        }
 
         private void LateUpdate()
         {

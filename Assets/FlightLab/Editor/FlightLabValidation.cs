@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace LowPolyAirCombat.Editor
 {
@@ -12,9 +14,27 @@ namespace LowPolyAirCombat.Editor
         public static void PrepareValidateBuild()
         {
             FlightLabSetup.PrepareBatch();
-            ValidateVisuals();
-            ValidateFlight();
+            ValidateMenu();
+            foreach (string path in new[] { FlightLabSetup.CoastPath, FlightLabSetup.ValleyPath })
+            {
+                EditorSceneManager.OpenScene(path);
+                ValidateVisuals();
+                ValidateFlight();
+            }
+            EditorSceneManager.OpenScene(FlightLabSetup.MenuPath);
             FlightLabSetup.BuildWindows();
+        }
+
+        private static void ValidateMenu()
+        {
+            var menu = UnityEngine.Object.FindFirstObjectByType<FlightLabNavigation>();
+            if (!menu)
+                throw new InvalidOperationException("Não há navegação de menu na cena inicial.");
+            var buttons = menu.GetComponentsInChildren<Button>();
+            if (buttons.Length != 3 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
+                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 2)
+                throw new InvalidOperationException("O menu não tem dois mapas e ações configuradas.");
+            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos e botão de saída.");
         }
 
         private static void ValidateVisuals()
@@ -39,6 +59,10 @@ namespace LowPolyAirCombat.Editor
                 throw new InvalidOperationException("A paleta do F-15E não contém seus pixels.");
 
             var hud = UnityEngine.Object.FindFirstObjectByType<FlightHud>();
+            if (!hud.GetComponentInChildren<FlightMapOverlay>(true) ||
+                !plane.GetComponent<FlightSound>() || !plane.GetComponent<FlightExhaust>() ||
+                !Camera.main.GetComponent<AudioListener>() || !Camera.main.GetComponent<ChaseCamera>())
+                throw new InvalidOperationException("O mapa, áudio, efeitos ou câmera do voo não foram configurados.");
             foreach (var graphic in hud.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
                 if (!graphic.material || graphic.material.shader.name != "UI/Default" ||
                     !AssetDatabase.Contains(graphic.material))
