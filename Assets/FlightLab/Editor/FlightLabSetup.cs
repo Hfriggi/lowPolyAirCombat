@@ -43,7 +43,7 @@ namespace LowPolyAirCombat.Editor
                 PrepareFromEditor();
         }
 
-        private static void PrepareFromEditor()
+        private static bool PrepareFromEditor()
         {
             string path = ResolveBundle();
             if (!File.Exists(path) && !AssetDatabase.LoadAssetAtPath<GameObject>(AircraftImporter.PrefabPath))
@@ -51,23 +51,31 @@ namespace LowPolyAirCombat.Editor
                 path = EditorUtility.OpenFilePanel("Selecione o pacote assetsGlobal Skies Collection",
                     Path.GetDirectoryName(path), "");
                 if (string.IsNullOrEmpty(path))
-                    return;
+                    return false;
             }
             Prepare(path);
+            return true;
         }
 
         public static void PrepareBatch() => Prepare(ResolveBundle());
+
+        [MenuItem("FlightLab/Gerar build Windows")]
+        private static void BuildWindowsFromEditor()
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo() &&
+                (ScenesAreCurrent() || PrepareFromEditor()))
+                BuildWindows();
+        }
 
         public static void BuildWindows()
         {
             if (!ScenesAreCurrent())
                 PrepareBatch();
-            string output = Environment.GetEnvironmentVariable("FLIGHTLAB_BUILD_PATH") ?? BuildPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
-            var report = BuildPipeline.BuildPlayer(Scenes, output, BuildTarget.StandaloneWindows64, BuildOptions.None);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(BuildPath)));
+            var report = BuildPipeline.BuildPlayer(Scenes, BuildPath, BuildTarget.StandaloneWindows64, BuildOptions.None);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException($"Build Windows falhou: {report.summary.result}.");
-            Debug.Log($"FLIGHTLAB BUILD: {Path.GetFullPath(output)}");
+            Debug.Log($"FLIGHTLAB BUILD: {Path.GetFullPath(BuildPath)}");
         }
 
         private static string ResolveBundle() =>

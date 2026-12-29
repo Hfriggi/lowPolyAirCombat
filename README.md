@@ -89,9 +89,9 @@ estol, abaixe o nariz e aumente a potência.
 Com a potência alta, as plumas dos motores aparecem; motor, vento, rolagem e
 toque na pista têm efeitos sonoros originais. Não há música.
 
-Para gerar outra build, prepare as cenas no menu FlightLab e use
-**File → Build Profiles → Windows → Build**.
-Se escolher o mesmo destino da build local, feche o jogo antes.
+Para atualizar a build, feche o jogo e use **FlightLab → Gerar build Windows**
+no Editor. O comando atualiza sempre `Builds/FlightLab/FlightLab.exe`, sem
+criar uma pasta por versão. Builds de diagnóstico ficam fora de `Builds/`.
 
 ## Preparar o JSBSim em um clone novo
 
