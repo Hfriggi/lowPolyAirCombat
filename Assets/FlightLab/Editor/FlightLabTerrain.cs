@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -12,6 +14,8 @@ namespace LowPolyAirCombat.Editor
         internal const float RunwayStart = -1100f;
         internal const float RunwayEnd = 1250f;
         internal const float Surface = 0.04f;
+        private const int GridSize = 71;
+        private const int ChunkCells = 14;
         private static readonly Color32[] CoastColors =
         {
             new(105, 123, 97, 255), new(114, 131, 103, 255), new(124, 137, 110, 255),
@@ -40,7 +44,8 @@ namespace LowPolyAirCombat.Editor
             var terrain = new GameObject(valley ? "Serra Âmbar" : "Ilha da Bruma");
             terrain.transform.SetParent(root, false);
             terrain.layer = GroundLayer;
-            Mesh mesh = BuildTerrain(valley);
+            Vector3[,] points = TerrainPoints(valley);
+            Mesh mesh = BuildTerrain(valley, points);
             string terrainPath = FlightLabSetup.Local + (valley ? "/TerrainValley.asset" : "/Terrain.asset");
             var savedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(terrainPath);
             if (savedMesh)
@@ -52,13 +57,17 @@ namespace LowPolyAirCombat.Editor
             else
                 AssetDatabase.CreateAsset(mesh, terrainPath);
 
-            terrain.AddComponent<MeshFilter>().sharedMesh = mesh;
-            terrain.AddComponent<MeshRenderer>().sharedMaterials = vegetation;
             terrain.AddComponent<MeshCollider>().sharedMesh = mesh;
+            CreateVisualChunks(terrain.transform, points, vegetation, valley);
             if (valley)
                 Box(root, "Planície exterior", new Vector3(0f, -35f, 0f), new Vector3(35000f, 1f, 35000f), vegetation[0], true);
             else
-                Box(root, "Mar", new Vector3(0f, -13f, 0f), new Vector3(26000f, 1f, 26000f), Material("Mar", Sea, 0.10f), true);
+            {
+                var sea = Material("Mar", Sea, 0.10f);
+                var surface = new Vector3(0f, -13f, 0f);
+                Box(root, "Mar", surface, new Vector3(26000f, 1f, 26000f), sea, true).GetComponent<MeshRenderer>().enabled = false;
+                Box(root, "Horizonte marítimo", surface, new Vector3(100000f, 1f, 100000f), sea, false);
+            }
 
             float centre = (RunwayStart + RunwayEnd) / 2f;
             float runwayLength = RunwayEnd - RunwayStart;
@@ -89,24 +98,31 @@ namespace LowPolyAirCombat.Editor
             Box(root, "Cabine da torre", new Vector3(-81f, 17f, -765f), new Vector3(11f, 4f, 10f), roof, true);
         }
 
-        private static Mesh BuildTerrain(bool valley)
+        private static Vector3[,] TerrainPoints(bool valley)
         {
-            const int width = 71;
-            float spacing = FlightMapOverlay.HalfExtent * 2f / (width - 1);
+            float spacing = FlightMapOverlay.HalfExtent * 2f / (GridSize - 1);
             var random = new System.Random(valley ? 381 : 724);
-            var points = new Vector3[width, width];
-            for (int z = 0; z < width; z++)
-            for (int x = 0; x < width; x++)
+            var points = new Vector3[GridSize, GridSize];
+            for (int z = 0; z < GridSize; z++)
+            for (int x = 0; x < GridSize; x++)
             {
-                float px = (x - (width - 1) / 2f) * spacing + (float)(random.NextDouble() - 0.5) * 32f;
-                float pz = (z - (width - 1) / 2f) * spacing + (float)(random.NextDouble() - 0.5) * 32f;
+                float px = (x - (GridSize - 1) / 2f) * spacing + (float)(random.NextDouble() - 0.5) * 32f;
+                float pz = (z - (GridSize - 1) / 2f) * spacing + (float)(random.NextDouble() - 0.5) * 32f;
                 points[x, z] = new Vector3(px, Height(px, pz, valley), pz);
             }
+            return points;
+        }
 
-            var vertices = new System.Collections.Generic.List<Vector3>();
-            var faces = new System.Collections.Generic.List<int>[5];
+        private static Mesh BuildTerrain(bool valley, Vector3[,] points) => BuildMesh(points, valley,
+            valley ? "Terreno da serra" : "Terreno costeiro", 0, 0, GridSize - 1, 1, Vector3.zero);
+
+        private static Mesh BuildMesh(Vector3[,] points, bool valley, string name, int minX, int minZ, int size,
+            int stride, Vector3 pivot)
+        {
+            var vertices = new List<Vector3>();
+            var faces = new List<int>[5];
             for (int i = 0; i < faces.Length; i++)
-                faces[i] = new System.Collections.Generic.List<int>();
+                faces[i] = new List<int>();
 
             void Face(Vector3 a, Vector3 b, Vector3 c)
             {
@@ -115,19 +131,39 @@ namespace LowPolyAirCombat.Editor
                 faces[colour].Add(vertices.Count);
                 faces[colour].Add(vertices.Count + 1);
                 faces[colour].Add(vertices.Count + 2);
-                vertices.Add(a);
-                vertices.Add(b);
-                vertices.Add(c);
+                vertices.Add(a - pivot);
+                vertices.Add(b - pivot);
+                vertices.Add(c - pivot);
             }
 
-            for (int z = 0; z < width - 1; z++)
-            for (int x = 0; x < width - 1; x++)
+            int maxX = minX + size;
+            int maxZ = minZ + size;
+            for (int z = minZ; z < maxZ; z += stride)
+            for (int x = minX; x < maxX; x += stride)
             {
                 Vector3 a = points[x, z];
-                Vector3 b = points[x, z + 1];
-                Vector3 c = points[x + 1, z];
-                Vector3 d = points[x + 1, z + 1];
-                if ((x + z) % 2 == 0)
+                Vector3 b = points[x, z + stride];
+                Vector3 c = points[x + stride, z];
+                Vector3 d = points[x + stride, z + stride];
+                bool border = x == minX || z == minZ || x + stride == maxX || z + stride == maxZ;
+                if (stride > 1 && border)
+                {
+                    // Keep the original samples on shared borders, even if the neighbouring chunk uses another LOD.
+                    Vector3 center = (a + b + c + d) * 0.25f;
+                    void Edge(int x0, int z0, int dx, int dz, bool subdivide)
+                    {
+                        int segments = subdivide ? stride : 1;
+                        for (int i = 0; i < segments; i++)
+                            Face(center, points[x0 + dx * i / segments, z0 + dz * i / segments],
+                                points[x0 + dx * (i + 1) / segments, z0 + dz * (i + 1) / segments]);
+                    }
+
+                    Edge(x, z, 0, stride, x == minX);
+                    Edge(x, z + stride, stride, 0, z + stride == maxZ);
+                    Edge(x + stride, z + stride, 0, -stride, x + stride == maxX);
+                    Edge(x + stride, z, -stride, 0, z == minZ);
+                }
+                else if ((x + z) % 2 == 0)
                 {
                     Face(a, b, c);
                     Face(c, b, d);
@@ -139,13 +175,57 @@ namespace LowPolyAirCombat.Editor
                 }
             }
 
-            var mesh = new Mesh { name = valley ? "Terreno da serra" : "Terreno costeiro", subMeshCount = faces.Length };
+            var mesh = new Mesh { name = name, subMeshCount = faces.Length };
             mesh.SetVertices(vertices);
             for (int i = 0; i < faces.Length; i++)
                 mesh.SetTriangles(faces[i], i);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        private static void CreateVisualChunks(Transform parent, Vector3[,] points, Material[] materials, bool valley)
+        {
+            string assetPath = FlightLabSetup.Local + (valley ? "/ValleyTerrainLOD.asset" : "/CoastTerrainLOD.asset");
+            var saved = AssetDatabase.LoadAllAssetsAtPath(assetPath).OfType<Mesh>().ToDictionary(mesh => mesh.name);
+            var visual = new GameObject("Terreno visual · 3 LODs").transform;
+            visual.SetParent(parent, false);
+            int[] strides = { 1, 2, 7 };
+            float[] screenHeight = { 0.35f, 0.13f, 0f };
+            for (int z = 0; z < GridSize - 1; z += ChunkCells)
+            for (int x = 0; x < GridSize - 1; x += ChunkCells)
+            {
+                string chunkName = $"Bloco {x / ChunkCells + 1}-{z / ChunkCells + 1}";
+                var chunk = new GameObject(chunkName);
+                chunk.transform.SetParent(visual, false);
+                Vector3 pivot = points[x + ChunkCells / 2, z + ChunkCells / 2];
+                chunk.transform.localPosition = pivot;
+                var lods = new LOD[strides.Length];
+                for (int i = 0; i < strides.Length; i++)
+                {
+                    var mesh = BuildMesh(points, valley, $"{chunkName} LOD{i}", x, z, ChunkCells, strides[i], pivot);
+                    if (saved.TryGetValue(mesh.name, out var existing))
+                    {
+                        EditorUtility.CopySerialized(mesh, existing);
+                        UnityEngine.Object.DestroyImmediate(mesh);
+                        mesh = existing;
+                    }
+                    else if (AssetDatabase.LoadMainAssetAtPath(assetPath))
+                        AssetDatabase.AddObjectToAsset(mesh, assetPath);
+                    else
+                        AssetDatabase.CreateAsset(mesh, assetPath);
+
+                    var level = new GameObject($"LOD {i}");
+                    level.transform.SetParent(chunk.transform, false);
+                    level.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var renderer = level.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterials = materials;
+                    lods[i] = new LOD(screenHeight[i], new Renderer[] { renderer });
+                }
+                var group = chunk.AddComponent<LODGroup>();
+                group.SetLODs(lods);
+                group.RecalculateBounds();
+            }
         }
 
         private static float Height(float x, float z, bool valley)
@@ -223,7 +303,7 @@ namespace LowPolyAirCombat.Editor
         private static void Mark(Transform root, string name, float x, float z, float width, float length, Material material) =>
             Box(root, name, new Vector3(x, Surface + 0.012f, z), new Vector3(width, 0.012f, length), material, false);
 
-        private static void Box(Transform root, string name, Vector3 position, Vector3 size, Material material, bool solid)
+        private static GameObject Box(Transform root, string name, Vector3 position, Vector3 size, Material material, bool solid)
         {
             var obj = GameObject.CreatePrimitive(PrimitiveType.Cube);
             obj.name = name;
@@ -235,6 +315,7 @@ namespace LowPolyAirCombat.Editor
                 obj.layer = GroundLayer;
             else
                 UnityEngine.Object.DestroyImmediate(obj.GetComponent<Collider>());
+            return obj;
         }
 
         internal static Material Material(string name, Color colour, float smoothness = 0f)

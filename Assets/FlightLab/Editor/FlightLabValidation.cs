@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -19,10 +20,107 @@ namespace LowPolyAirCombat.Editor
             {
                 EditorSceneManager.OpenScene(path);
                 ValidateVisuals();
+                ValidateTerrainLevels();
+                ValidateAtmosphere();
                 ValidateFlight();
+            }
+            if (File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", "f15", "f15.xml")))
+            {
+                EditorSceneManager.OpenScene(FlightLabSetup.CoastPath);
+                ValidateJsbsim();
             }
             EditorSceneManager.OpenScene(FlightLabSetup.MenuPath);
             FlightLabSetup.BuildWindows();
+        }
+
+        private static void ValidateTerrainLevels()
+        {
+            var groups = UnityEngine.Object.FindObjectsByType<LODGroup>(FindObjectsSortMode.None);
+            if (groups.Length != 25 || groups.Any(group => group.lodCount != 3))
+                throw new InvalidOperationException("O terreno visual não tem 25 blocos com três níveis de detalhe.");
+
+            var collider = UnityEngine.Object.FindAnyObjectByType<MeshCollider>();
+            if (!collider || collider.GetComponent<MeshRenderer>() || collider.sharedMesh.vertexCount != 29400)
+                throw new InvalidOperationException("A colisão original do terreno precisa ficar separada dos LODs.");
+
+            var triangles = new long[3];
+            foreach (var group in groups)
+            {
+                var levels = group.GetLODs();
+                for (int i = 0; i < levels.Length; i++)
+                {
+                    var mesh = levels[i].renderers[0].GetComponent<MeshFilter>().sharedMesh;
+                    for (int material = 0; material < mesh.subMeshCount; material++)
+                        triangles[i] += mesh.GetIndexCount(material) / 3;
+                }
+            }
+            if (triangles[0] != 9800 || triangles[1] >= triangles[0] || triangles[2] >= triangles[1])
+                throw new InvalidOperationException("Os LODs não preservam a resolução original no primeiro nível ou não reduzem a geometria.");
+            Debug.Log($"FLIGHTLAB CHECK: terreno com 25 blocos; triângulos por LOD: {string.Join(", ", triangles)}.");
+        }
+
+        private static void ValidateAtmosphere()
+        {
+            if (!Camera.main.TryGetComponent<FlightAtmosphere>(out _) || !RenderSettings.skybox)
+                throw new InvalidOperationException("O mapa precisa de uma câmera atmosférica com o céu original disponível.");
+            var profiles = UnityEngine.Object.FindObjectsByType<UnityEngine.Rendering.Volume>(FindObjectsSortMode.None)
+                .Where(volume => volume.isGlobal && volume.isActiveAndEnabled && volume.sharedProfile)
+                .Select(volume => volume.sharedProfile).ToArray();
+            if (!profiles.Any(profile => profile.TryGet(out VisualEnvironment environment)
+                && environment.skyType.value == (int)VisualEnvironment.SkyType.PhysicallyBased))
+                throw new InvalidOperationException("O mapa não tem céu físico configurado no Volume global.");
+            if (!profiles.Any(profile => profile.TryGet(out VolumetricClouds clouds)
+                && clouds.localClouds.value && clouds.state.value && !clouds.shadows.value))
+                throw new InvalidOperationException("O mapa não tem nuvens locais ligadas e sem sombras.");
+            Debug.Log($"FLIGHTLAB CHECK: {EditorSceneManager.GetActiveScene().name} com céu físico, nuvens e fallback.");
+        }
+
+        private static void ValidateJsbsim()
+        {
+            var plane = UnityEngine.Object.FindAnyObjectByType<FlightAircraft>();
+            var mode = Physics.simulationMode;
+            var body = plane.GetComponent<Rigidbody>();
+            var interpolation = body.interpolation;
+            var position = plane.transform.position;
+            var rotation = plane.transform.rotation;
+            try
+            {
+                body.interpolation = RigidbodyInterpolation.None;
+                Physics.simulationMode = SimulationMode.Script;
+                plane.Initialize(true);
+                Require(plane.UsingJsbsim && body.isKinematic, "autoridade exclusiva do JSBSim", plane);
+                for (int i = 0; i < 100; i++)
+                    Tick(plane, new FlightControls(0f, 0f, 0f, 0f, true));
+                Require(plane.Grounded && plane.Speed < 1f && plane.HeightAboveGround < 3f, "trem na pista JSBSim", plane);
+                for (int i = 0; i < 1100 && !plane.HasFlown; i++)
+                {
+                    float pitch = plane.DisplaySpeedKnots > 133f ? Mathf.Clamp((9f - plane.Pitch) * 0.17f, -0.9f, 0.9f) : 0f;
+                    Tick(plane, new FlightControls(pitch, 0f, 0f, 1f));
+                }
+                Require(plane.HasFlown && !plane.Crashed && plane.DisplaySpeedKnots > 100f, "decolagem JSBSim", plane);
+                Debug.Log($"FLIGHTLAB CHECK: decolagem JSBSim ({plane.DisplaySpeedKnots:0} KCAS).");
+                plane.ToggleGear();
+                Require(!plane.GearDown, "comando de trem JSBSim", plane);
+                for (int i = 0; i < 175; i++)
+                {
+                    float roll = Mathf.Clamp((22f + plane.Roll) * 0.025f, -0.22f, 0.22f);
+                    float pitch = Mathf.Clamp((8f - plane.Pitch) * 0.17f, -0.8f, 0.8f);
+                    Tick(plane, new FlightControls(pitch, roll, 0f, 0f));
+                }
+                Require(!plane.Crashed && plane.Roll < -10f, "inclinação JSBSim", plane);
+                plane.ResetToRunway();
+                Require(plane.UsingJsbsim && body.isKinematic && plane.Speed < 0.01f && !plane.HasFlown
+                    && plane.GearDown && Mathf.Abs(body.position.z - position.z) < 0.02f, "reinício JSBSim", plane);
+                Debug.Log("FLIGHTLAB CHECK: trem, inclinação e reinício JSBSim confirmados no Unity.");
+            }
+            finally
+            {
+                plane.transform.SetPositionAndRotation(position, rotation);
+                plane.Initialize();
+                body.interpolation = interpolation;
+                Physics.SyncTransforms();
+                Physics.simulationMode = mode;
+            }
         }
 
         private static void ValidateMenu()
@@ -31,10 +129,10 @@ namespace LowPolyAirCombat.Editor
             if (!menu)
                 throw new InvalidOperationException("Não há navegação de menu na cena inicial.");
             var buttons = menu.GetComponentsInChildren<Button>();
-            if (buttons.Length != 3 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
-                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 2)
+            if (buttons.Length != 4 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
+                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 3)
                 throw new InvalidOperationException("O menu não tem dois mapas e ações configuradas.");
-            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos e botão de saída.");
+            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos, voo JSBSim e saída.");
         }
 
         private static void ValidateVisuals()

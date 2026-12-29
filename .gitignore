@@ -16,3 +16,9 @@
 # Local copies of the Workshop aircraft and automatically prepared scene
 /Assets/FlightLab/Local/
 /Assets/FlightLab/Local.meta
+
+# Generated JSBSim native plugin and local evaluation data
+/Assets/Plugins/x86_64/*JSBSim*.dll
+/Assets/Plugins/x86_64/*JSBSim*.dll.meta
+/Assets/StreamingAssets/JSBSim/
+/Assets/StreamingAssets/JSBSim.meta

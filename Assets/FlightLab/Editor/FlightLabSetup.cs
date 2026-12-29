@@ -16,7 +16,9 @@ namespace LowPolyAirCombat.Editor
         internal const string MenuPath = Local + "/" + FlightLabNavigation.Menu + ".unity";
         internal const string CoastPath = Local + "/" + FlightLabNavigation.Coast + ".unity";
         internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
-        private static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
+        internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
+        private const string SceneLayoutPath = Local + "/.scene-layout";
+        private const string SceneLayout = "atmosphere-on-all-flight-maps";
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
         [MenuItem("FlightLab/Abrir cena")]
@@ -25,7 +27,7 @@ namespace LowPolyAirCombat.Editor
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
                 return;
 
-            if (Scenes.All(File.Exists))
+            if (ScenesAreCurrent())
             {
                 EditorSceneManager.OpenScene(MenuPath, OpenSceneMode.Single);
                 return;
@@ -58,23 +60,27 @@ namespace LowPolyAirCombat.Editor
 
         public static void BuildWindows()
         {
-            if (!Scenes.All(File.Exists))
+            if (!ScenesAreCurrent())
                 PrepareBatch();
-            Directory.CreateDirectory(Path.GetDirectoryName(BuildPath));
-            var report = BuildPipeline.BuildPlayer(Scenes, BuildPath, BuildTarget.StandaloneWindows64, BuildOptions.None);
+            string output = Environment.GetEnvironmentVariable("FLIGHTLAB_BUILD_PATH") ?? BuildPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
+            var report = BuildPipeline.BuildPlayer(Scenes, output, BuildTarget.StandaloneWindows64, BuildOptions.None);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException($"Build Windows falhou: {report.summary.result}.");
-            Debug.Log($"FLIGHTLAB BUILD: {Path.GetFullPath(BuildPath)}");
+            Debug.Log($"FLIGHTLAB BUILD: {Path.GetFullPath(output)}");
         }
 
         private static string ResolveBundle() =>
             Environment.GetEnvironmentVariable("FLIGHTLAB_F15_BUNDLE") ?? AircraftImporter.SteamBundle;
 
+        private static bool ScenesAreCurrent() => Scenes.All(File.Exists)
+            && File.Exists(SceneLayoutPath) && File.ReadAllText(SceneLayoutPath) == SceneLayout;
+
         private static void Prepare(string bundlePath)
         {
             if (!AssetDatabase.IsValidFolder(Local))
                 AssetDatabase.CreateFolder("Assets/FlightLab", "Local");
-            ConfigurePipeline();
+            int atmosphereRenderer = FlightLabAtmosphereBuilder.ConfigureRenderer(ConfigurePipeline());
             PlayerSettings.productName = "FlightLab";
             PlayerSettings.companyName = "LowPolyAirCombat";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone, "com.lowpolyaircombat.flightlab");
@@ -86,15 +92,17 @@ namespace LowPolyAirCombat.Editor
             var material = GetHudMaterial();
             var coast = FlightLabTerrain.BuildMap(false);
             var valley = FlightLabTerrain.BuildMap(true);
-            CreateFlightScene(visual, material, coast, false, CoastPath);
-            CreateFlightScene(visual, material, valley, true, ValleyPath);
+            CreateFlightScene(visual, material, coast, false, CoastPath, atmosphereRenderer);
+            CreateFlightScene(visual, material, valley, true, ValleyPath, atmosphereRenderer);
             CreateMenu(visual, material, coast, valley);
             EditorBuildSettings.scenes = Scenes.Select(path => new EditorBuildSettingsScene(path, true)).ToArray();
             AssetDatabase.SaveAssets();
-            Debug.Log("FLIGHTLAB: menu, Ilha da Bruma e Serra Âmbar preparados.");
+            File.WriteAllText(SceneLayoutPath, SceneLayout);
+            Debug.Log("FLIGHTLAB: menu e dois mapas com atmosfera padrão preparados.");
         }
 
-        private static void CreateFlightScene(GameObject visual, Material material, Texture2D chart, bool valley, string path)
+        private static void CreateFlightScene(GameObject visual, Material material, Texture2D chart, bool valley, string path,
+            int atmosphereRenderer)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var environment = new GameObject("Cenário");
@@ -110,6 +118,7 @@ namespace LowPolyAirCombat.Editor
 
             var session = new GameObject("Sessão de voo").AddComponent<FlightLabSession>();
             var hud = FlightHudBuilder.Create(aircraft, session, material);
+            FlightLabAtmosphereBuilder.Create(camera, FlightHudBuilder.CreateAtmosphereStatus(hud, material), atmosphereRenderer);
             var map = FlightHudBuilder.CreateMap(aircraft, valley ? "Serra Âmbar" : "Ilha da Bruma", chart, material);
             session.Configure(aircraft, chase, hud, map);
             SaveScene(scene, path);
@@ -147,7 +156,7 @@ namespace LowPolyAirCombat.Editor
                 throw new InvalidOperationException($"Não foi possível salvar {path}.");
         }
 
-        private static void ConfigurePipeline()
+        private static UniversalRenderPipelineAsset ConfigurePipeline()
         {
             const string settings = "Assets/FlightLab/Settings";
             if (!AssetDatabase.IsValidFolder(settings))
@@ -164,6 +173,7 @@ namespace LowPolyAirCombat.Editor
             }
             GraphicsSettings.defaultRenderPipeline = pipeline;
             QualitySettings.renderPipeline = null;
+            return pipeline;
         }
 
         private static Material GetHudMaterial()

@@ -11,6 +11,14 @@ Abra `Builds/FlightLab/FlightLab.exe` se a build já estiver presente. Mantenha
 todos os arquivos da pasta juntos. **Não é necessário abrir o Unity, a Steam
 ou o Tiny Combat Arena para rodar a build.**
 
+No menu, **JSBSim experimental** abre a Ilha da Bruma usando o JSBSim oficial
+1.3.3. As duas opções de voo livre mantêm a física FlightLab. A opção experimental
+usa a mesma malha do F-15E, mas roda o modelo de referência **F-15 Eagle (beta)**
+do JSBSim, não um modelo validado do Strike Eagle. O HUD mostra a velocidade
+calibrada (KCAS) nesse modo. A resposta dos comandos e a corrida de decolagem
+são diferentes: deixe o motor ganhar potência e use toques suaves no nariz.
+Não é necessário instalar Python ou um compilador para jogar.
+
 ## Rodar no Unity
 
 1. No Unity Hub, vá a **Projects → Add → Add project from disk** e selecione a
@@ -48,6 +56,29 @@ fazem parte do Git. Não é necessário instalar Blender.
 O mouse em órbita só move a câmera. A carta pausa o voo e mostra sua posição,
 rumo e pista. Para trocar de cenário, use **Esc → Menu principal**.
 
+## Atmosfera dos mapas
+
+**Ilha da Bruma** e **Serra Âmbar** já iniciam com céu físico, névoa e nuvens
+volumétricas, inclusive ao voar com JSBSim na ilha. **F7** alterna entre **céu
+original**, **céu físico** e **céu físico + nuvens** em qualquer mapa. As
+sombras das nuvens ficam desligadas. Não há mais uma cena de laboratório
+separada no menu.
+
+Os dois mapas agora têm 25 blocos visuais com três níveis de detalhe. Isso
+não troca a malha de colisão, o traçado da pista, a carta nem a física de voo.
+
+Na RTX 3060 Ti, um teste de renderização a 1920 × 1080 com a mesma câmera
+registrou medianas de GPU de **0,42 ms** (céu original), **0,52 ms** (céu
+físico) e **1,20 ms** (céu físico + nuvens). Foram 90 quadros por modo,
+medidos por timestamps D3D11, com nuvens a meia resolução e sem sombras.
+Esses números medem o trabalho gráfico nessa vista, não o FPS do jogo inteiro.
+
+O jogo usa os ports MIT [Physically Based Sky URP][pbs] e
+[Volumetric Clouds URP][clouds]. São incluídos apenas os módulos de renderização
+e as texturas de ruído das nuvens, sem as cenas de exemplo. Os passes legados
+ficam excluídos no Unity 6.4+, e o parâmetro de distância da névoa do céu
+foi renomeado para não conflitar com o do URP 17.7.
+
 **Teste rápido:** segure **Shift** até a potência subir. Após ganhar velocidade,
 segure **S** brevemente para tirar o nariz da pista e solte para estabilizar.
 Use **A/D** para inclinar e virar, nivelando as asas ao alinhar para pousar.
@@ -62,6 +93,25 @@ Para gerar outra build, prepare as cenas no menu FlightLab e use
 **File → Build Profiles → Windows → Build**.
 Se escolher o mesmo destino da build local, feche o jogo antes.
 
+## Preparar o JSBSim em um clone novo
+
+O plugin Windows x64 e os arquivos locais de avaliação não entram no Git. Sem
+eles, os dois voos FlightLab continuam disponíveis e o botão experimental fica
+desativado. Para gerar a DLL, use CMake, Ninja e um compilador C/C++ x64
+em um terminal com o ambiente do compilador configurado:
+
+```powershell
+git clone --depth 1 --branch v1.3.3 https://github.com/JSBSim-Team/jsbsim.git docs/jsbsim-source
+cmake -S Native/JSBSim -B docs/jsbsim-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DJSBSIM_SOURCE="$PWD/docs/jsbsim-source"
+cmake --build docs/jsbsim-build --target FlightLabJSBSim
+python Native/JSBSim/install_local.py docs/jsbsim-source docs/jsbsim-build
+```
+
+No Unity, use **FlightLab → Regerar cenas** e então **Play**. O modelo fornecido
+pelo JSBSim é destinado à avaliação local: o aviso no XML não autoriza a venda
+do modelo. Revise separadamente os termos do modelo e da biblioteca LGPL antes
+de distribuir uma build com essa opção.
+
 O [Mini Flight Simulator][mini] serviu como referência para o terreno procedural
 e a atmosfera, e o [MouseFlight][mouse] para separar câmera e pilotagem.
 Esses projetos não são dependências da build.
@@ -69,3 +119,5 @@ Esses projetos não são dependências da build.
 [gsc]: https://steamcommunity.com/sharedfiles/filedetails/?id=3443641237
 [mini]: https://github.com/yamcocoadreamer/MiniFlightSimulator
 [mouse]: https://github.com/brihernandez/MouseFlight
+[pbs]: https://github.com/jiaozi158/UnityPhysicallyBasedSkyURP/tree/f8f1f3fbc4708f378252b6188ce416a57ccd06af
+[clouds]: https://github.com/jiaozi158/UnityVolumetricCloudsURP/tree/26c59bd371cc2af7b70741f6aea01adfdc8cc7bc

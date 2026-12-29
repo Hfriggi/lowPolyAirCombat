@@ -34,6 +34,11 @@ namespace LowPolyAirCombat
         private Quaternion spawnRotation;
         private bool hadWheelContact;
         private bool awaitingTouchdown;
+        private JsbsimFlightModel jsbsim;
+        private JsbsimFlightModel.State nativeState;
+        private Vector3 nativeOrigin;
+        private Vector3 nativePosition;
+        private const float KnotsPerMetrePerSecond = 1.94384f;
 
         public FlightControls Controls { private get; set; }
         public float Throttle { get; private set; }
@@ -43,16 +48,21 @@ namespace LowPolyAirCombat
         public bool Stalled { get; private set; }
         public int Landings { get; private set; }
         public bool HasFlown { get; private set; }
-        public float Speed => body.linearVelocity.magnitude;
-        public float VerticalSpeed => body.linearVelocity.y;
+        public bool UsingJsbsim => jsbsim != null;
+        public string SimulationNotice { get; private set; }
+        public float Speed => UsingJsbsim ? nativeState.Velocity.magnitude : body.linearVelocity.magnitude;
+        public float DisplaySpeedKnots => UsingJsbsim ? nativeState.CalibratedKnots : Speed * KnotsPerMetrePerSecond;
+        public float VerticalSpeed => UsingJsbsim ? nativeState.Velocity.y : body.linearVelocity.y;
         public float Pitch => Mathf.Asin(Mathf.Clamp(transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
         public float Roll => Vector3.SignedAngle(Vector3.ProjectOnPlane(Vector3.up, transform.forward), transform.up, transform.forward);
         public float Heading => Mathf.Repeat(Mathf.Atan2(transform.forward.x, transform.forward.z) * Mathf.Rad2Deg, 360f);
-        public float HeightAboveGround => Physics.Raycast(body.position, Vector3.down, out var hit, 12000f, groundMask)
+        private Vector3 SimulationPosition => UsingJsbsim ? nativePosition : body.position;
+        public float HeightAboveGround => Physics.Raycast(SimulationPosition, Vector3.down, out var hit, 12000f, groundMask)
             ? Mathf.Max(0f, hit.distance)
-            : Mathf.Max(0f, body.position.y);
+            : Mathf.Max(0f, SimulationPosition.y);
 
-        private void Awake() => Initialize();
+        private void Awake() => Initialize(FlightLabNavigation.UseJsbsim);
+        private void OnDestroy() => jsbsim?.Dispose();
 
         public void Configure(LayerMask groundLayer, Transform[] gearParts, Vector3 nose, Vector3 left, Vector3 right)
         {
@@ -63,12 +73,33 @@ namespace LowPolyAirCombat
             rightWheel = right;
         }
 
-        public void Initialize()
+        public void Initialize(bool useJsbsim = false)
         {
+            jsbsim?.Dispose();
+            jsbsim = null;
             body = GetComponent<Rigidbody>();
             spawnPosition = transform.position;
             spawnRotation = transform.rotation;
+            if (useJsbsim)
+                PrepareJsbsim();
             ResetToRunway();
+        }
+
+        private void PrepareJsbsim()
+        {
+            if (!JsbsimFlightModel.IsAvailable())
+            {
+                SimulationNotice = "JSBSim indisponível · física do FlightLab";
+                return;
+            }
+
+            Physics.SyncTransforms();
+            nativeOrigin = spawnPosition - Vector3.up * 2.145f;
+            if (Physics.Raycast(spawnPosition + Vector3.up, Vector3.down, out var hit, 20f, groundMask))
+                nativeOrigin.y = hit.point.y;
+
+            try { jsbsim = new JsbsimFlightModel(nativeOrigin, groundMask); }
+            catch (InvalidOperationException error) { UseFallback(error); }
         }
 
         public void ResetToRunway()
@@ -77,9 +108,6 @@ namespace LowPolyAirCombat
             transform.SetPositionAndRotation(spawnPosition, spawnRotation);
             body.position = spawnPosition;
             body.rotation = spawnRotation;
-            body.isKinematic = false;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
             Controls = default;
             Throttle = 0f;
             Grounded = true;
@@ -90,7 +118,29 @@ namespace LowPolyAirCombat
             Landings = 0;
             HasFlown = false;
             SetGear(true);
+            if (UsingJsbsim)
+            {
+                try
+                {
+                    nativeState = jsbsim.Reset(spawnRotation.eulerAngles.y);
+                    ApplyNativePose(true);
+                    SimulationNotice = null;
+                    return;
+                }
+                catch (InvalidOperationException error) { UseFallback(error); }
+            }
+            body.isKinematic = false;
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
             body.WakeUp();
+        }
+
+        private void UseFallback(InvalidOperationException error)
+        {
+            Debug.LogWarning(error.Message, this);
+            jsbsim?.Dispose();
+            jsbsim = null;
+            SimulationNotice = "Falha ao iniciar JSBSim · física do FlightLab";
         }
 
         public void ToggleGear()
@@ -115,6 +165,11 @@ namespace LowPolyAirCombat
                 return;
 
             Throttle = Mathf.Clamp01(Throttle + input.ThrottleChange * 0.48f * step);
+            if (UsingJsbsim)
+            {
+                SimulateJsbsim(input, step);
+                return;
+            }
             var velocity = body.linearVelocity;
             float forwardSpeed = Mathf.Max(0f, Vector3.Dot(velocity, transform.forward));
 
@@ -129,21 +184,66 @@ namespace LowPolyAirCombat
                 return;
             }
 
-            Grounded = wheelContact;
+            TrackContact(wheelContact, left || right);
+
+            ApplyAerodynamics(velocity, forwardSpeed);
+            ApplyPilotControl(input, forwardSpeed, nose);
+        }
+
+        private void SimulateJsbsim(FlightControls input, float step)
+        {
+            float previousSink = nativeState.Velocity.y;
+            Vector3 previousPosition = nativePosition;
+            try { nativeState = jsbsim.Advance(input, Throttle, GearDown, step); }
+            catch (InvalidOperationException error)
+            {
+                Debug.LogError(error.Message, this);
+                SimulationNotice = "Falha no JSBSim · R para reiniciar";
+                Crash();
+                return;
+            }
+            ApplyNativePose(false);
+            if ((nativeState.Grounded && !hadWheelContact && previousSink < -12f) ||
+                (!GearDown && HeightAboveGround < 0.7f) ||
+                Physics.Linecast(previousPosition, nativePosition, groundMask, QueryTriggerInteraction.Ignore))
+            {
+                Crash();
+                return;
+            }
+            TrackContact(nativeState.Grounded, nativeState.Grounded);
+            Stalled = HasFlown && !Grounded && nativeState.StallWarning;
+        }
+
+        private void ApplyNativePose(bool snap)
+        {
+            nativePosition = nativeOrigin + nativeState.Offset;
+            if (snap)
+            {
+                transform.SetPositionAndRotation(nativePosition, nativeState.Attitude);
+                body.position = nativePosition;
+                body.rotation = nativeState.Attitude;
+            }
+            else
+            {
+                body.MovePosition(nativePosition);
+                body.MoveRotation(nativeState.Attitude);
+            }
+        }
+
+        private void TrackContact(bool anyWheel, bool landingWheels)
+        {
+            Grounded = anyWheel;
             if (!Grounded && HeightAboveGround > 5f)
             {
                 HasFlown = true;
                 awaitingTouchdown = true;
             }
-            if (awaitingTouchdown && (left || right))
+            if (awaitingTouchdown && landingWheels)
             {
                 Landings++;
                 awaitingTouchdown = false;
             }
-            hadWheelContact = wheelContact;
-
-            ApplyAerodynamics(velocity, forwardSpeed);
-            ApplyPilotControl(input, forwardSpeed, nose);
+            hadWheelContact = anyWheel;
         }
 
         private bool ApplyWheel(Vector3 mount, float weight, bool brake, float steering = 0f)
@@ -205,7 +305,7 @@ namespace LowPolyAirCombat
 
         private void OnCollisionEnter(Collision collision)
         {
-            if ((groundMask.value & (1 << collision.gameObject.layer)) != 0)
+            if (!UsingJsbsim && (groundMask.value & (1 << collision.gameObject.layer)) != 0)
                 Crash();
         }
 
@@ -213,8 +313,11 @@ namespace LowPolyAirCombat
         {
             Crashed = true;
             Stalled = false;
-            body.linearVelocity = Vector3.zero;
-            body.angularVelocity = Vector3.zero;
+            if (!body.isKinematic)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+            }
             body.isKinematic = true;
         }
     }

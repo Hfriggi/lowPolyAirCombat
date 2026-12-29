@@ -7,19 +7,18 @@ namespace LowPolyAirCombat
     {
         [SerializeField] private FlightAircraft aircraft;
         [SerializeField] private FlightLabSession session;
-        [SerializeField] private Text speed, height, heading, throttle, gear, notice;
+        [SerializeField] private Text speed, height, heading, throttle, gear, notice, simulation;
         [SerializeField] private RectTransform attitude;
         [SerializeField] private GameObject pausePanel;
         [SerializeField] private Button resume, restart;
 
         private const float MetresToFeet = 3.28084f;
-        private const float MetresPerSecondToKnots = 1.94384f;
         private readonly Color warning = new(1f, 0.70f, 0.33f);
         private readonly Color normal = new(0.78f, 0.93f, 0.66f);
 
         public void Configure(FlightAircraft plane, FlightLabSession lab, Text speedText, Text heightText,
             Text headingText, Text throttleText, Text gearText, Text noticeText, RectTransform attitudeLine,
-            GameObject pause, Button resumeButton, Button restartButton)
+            GameObject pause, Button resumeButton, Button restartButton, Text simulationText)
         {
             aircraft = plane;
             session = lab;
@@ -33,6 +32,7 @@ namespace LowPolyAirCombat
             pausePanel = pause;
             resume = resumeButton;
             restart = restartButton;
+            simulation = simulationText;
         }
 
         private void Awake()
@@ -50,7 +50,9 @@ namespace LowPolyAirCombat
 
         private void LateUpdate()
         {
-            speed.text = $"{aircraft.Speed * MetresPerSecondToKnots:0} kt";
+            speed.text = aircraft.UsingJsbsim ? $"{aircraft.DisplaySpeedKnots:0} KCAS" : $"{aircraft.DisplaySpeedKnots:0} kt";
+            if (simulation)
+                simulation.transform.parent.gameObject.SetActive(aircraft.UsingJsbsim);
             height.text = $"{(aircraft.Grounded ? 0f : aircraft.HeightAboveGround * MetresToFeet):0} ft";
             int runwayHeading = Mathf.RoundToInt(aircraft.Heading) % 360;
             heading.text = $"{(runwayHeading + 345) % 360:000}      {runwayHeading:000}°      {(runwayHeading + 15) % 360:000}";
@@ -60,7 +62,12 @@ namespace LowPolyAirCombat
             attitude.localRotation = Quaternion.Euler(0f, 0f, aircraft.Roll);
             attitude.gameObject.SetActive(!aircraft.Grounded && !aircraft.Crashed);
 
-            if (aircraft.Crashed)
+            if (!string.IsNullOrEmpty(aircraft.SimulationNotice))
+            {
+                notice.color = warning;
+                notice.text = aircraft.SimulationNotice;
+            }
+            else if (aircraft.Crashed)
             {
                 notice.color = warning;
                 notice.text = "Aeronave danificada  ·  R para reiniciar";
