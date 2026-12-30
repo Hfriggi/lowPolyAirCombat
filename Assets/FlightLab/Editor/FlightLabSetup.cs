@@ -317,16 +317,17 @@ namespace LowPolyAirCombat.Editor
             if (IsStaged("MiG29", "flightlab-mig29"))
                 options.Add(BuildOption("MiG29", "mig29", "MiG-29", "flightlab-mig29", 1.84f, 12800f, 16f, 0.96f,
                     new Vector3(0f, -0.7f, 2.69f), new Vector3(1.61f, -0.7f, -0.85f),
-                    new[] { new Vector3(-0.96f, -0.18f, -5.7f), new Vector3(0.96f, -0.18f, -5.7f) }, 225f, 12f));
+                    new[] { new Vector3(-0.96f, -0.18f, -5.7f), new Vector3(0.96f, -0.18f, -5.7f) }, 225f, 12f,
+                    levelTrim: true));
             return options.ToArray();
         }
 
         private static FlightAircraftOption BuildOption(string key, string id, string label, string model,
             float runwayHeight, float mass, float length, float radius, Vector3 nose, Vector3 right,
-            Vector3[] engines, float assistSpeed, float assistAlpha)
+            Vector3[] engines, float assistSpeed, float assistAlpha, bool levelTrim = false)
         {
             var visual = FlightGearVisualImporter.Import(key, label);
-            var profile = GetProfile(key + "FlightProfile", model, assistSpeed, runwayHeight, assistAlpha);
+            var profile = GetProfile(key + "FlightProfile", model, assistSpeed, runwayHeight, assistAlpha, levelTrim);
             var root = AircraftRoot(label, mass, length, radius);
             try
             {
@@ -351,14 +352,15 @@ namespace LowPolyAirCombat.Editor
         private static FlightProfile F15Profile()
             => GetProfile("F15FlightProfile", "flightlab-f15", 200f);
 
-        private static FlightProfile GetProfile(string filename, string model, float turnAssist, float height = 2.42f, float alpha = 11f)
+        private static FlightProfile GetProfile(string filename, string model, float turnAssist, float height = 2.42f,
+            float alpha = 11f, bool levelTrim = false)
         {
             string path = $"Assets/FlightLab/Settings/{filename}.asset";
             var profile = AssetDatabase.LoadAssetAtPath<FlightProfile>(path);
             if (profile)
                 return profile;
             profile = ScriptableObject.CreateInstance<FlightProfile>();
-            profile.Configure(model, 0.82f, true, turnAssist, height, alpha);
+            profile.Configure(model, 0.82f, true, turnAssist, height, alpha, levelTrim);
             AssetDatabase.CreateAsset(profile, path);
             return profile;
         }

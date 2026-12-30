@@ -2,6 +2,8 @@
 
 import xml.etree.ElementTree as ET
 
+from install_local import stage_turbine
+
 
 def write(root, path):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,11 +36,8 @@ def expression(parent, value):
 
 def stage_mig29(upstream, data_root):
     # A generic twin-jet response for the game. This is not an RD-33 engine deck.
-    engine = ET.parse(upstream / "engine/F100-PW-229.xml").getroot()
-    engine.set("name", "FlightLab twin-jet turbine")
-    engine.find("milthrust").text = "11200"
-    engine.find("maxthrust").text = "17500"
-    write(engine, data_root / "engine/flightlab-twin-jet.xml")
+    stage_turbine(upstream / "engine/F100-PW-229.xml", data_root / "engine/flightlab-twin-jet.xml",
+                  "FlightLab twin-jet turbine", thrust=(11200, 17500))
 
     aircraft = ET.Element("fdm_config", name="FlightLab MiG-29 simcade", version="2.0", release="ALPHA")
     fields(ET.SubElement(aircraft, "fileheader"),

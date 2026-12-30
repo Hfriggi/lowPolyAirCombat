@@ -21,13 +21,15 @@ do acelerador aciona a pós-combustão no modelo de voo; o HUD indica **PC**
 quando ela está ativa.
 
 No F-15, a assistência de curva entra gradualmente acima de 200 KCAS, com
-pós-combustão e asas inclinadas. Ao segurar **S**, ela limita a puxada excessiva
-para ajudar a conservar energia; não trava a velocidade nem atua em baixa
+pós-combustão e asas inclinadas. Ao segurar **S**, ela suaviza a puxada excessiva
+sem cancelar o comando, para ajudar a conservar energia; não trava a velocidade nem atua em baixa
 velocidade ou em manobra vertical. Incline o avião com **A/D** para iniciar
 a curva.
 O F-16A usa a definição F-16A do JSBSim como base, com visual do FlightGear.
 O MiG-29 tem visual do FlightGear e dinâmica simcade independente em JSBSim;
-não usa os coeficientes do F-15 nem executa YASim. Nenhum dos novos perfis
+não usa os coeficientes do F-15 nem executa YASim. Em voo rápido com as asas
+próximas da horizontal, o MiG-29 compensa a tendência de subir com o comando
+de arfagem solto. O piloto continua no controle com **S/W**. Nenhum dos novos perfis
 está homologado contra tabelas de desempenho reais.
 Não é necessário instalar Python ou um compilador para jogar.
 

@@ -87,6 +87,7 @@ namespace LowPolyAirCombat.Editor
                 if (!prefab)
                     throw new InvalidOperationException($"O seletor não possui prefab de voo para {label}.");
                 var plane = UnityEngine.Object.Instantiate(prefab, defaultPlane.transform.position, defaultPlane.transform.rotation);
+                plane.name = label;
                 defaultPlane.gameObject.SetActive(false);
                 try
                 {
@@ -134,6 +135,7 @@ namespace LowPolyAirCombat.Editor
                     Tick(plane, new FlightControls(pitch, roll, 0f, 0f));
                 }
                 Require(!plane.Crashed && plane.Roll < -10f, "inclinação JSBSim", plane);
+                ValidatePitchAuthority(plane);
                 plane.ResetToRunway();
                 Require(plane.UsingJsbsim && body.isKinematic && plane.Speed < 0.01f && !plane.HasFlown
                     && plane.GearDown && Mathf.Abs(body.position.z - position.z) < 0.02f, "reinício JSBSim", plane);
@@ -147,6 +149,51 @@ namespace LowPolyAirCombat.Editor
                 Physics.SyncTransforms();
                 Physics.simulationMode = mode;
             }
+        }
+
+        private static void ValidatePitchAuthority(FlightAircraft plane)
+        {
+            // Get clear of the ground so the test exercises the sustained-turn assist in flight.
+            for (int i = 0; i < 450 && !plane.Crashed &&
+                (plane.HeightAboveGround < 115f || plane.DisplaySpeedKnots < 285f); i++)
+            {
+                float roll = Mathf.Clamp(plane.Roll * 0.035f, -0.4f, 0.4f);
+                Tick(plane, new FlightControls(TrimPitch(plane, 17f), roll, 0f, 0f));
+            }
+            Require(!plane.Crashed && plane.HeightAboveGround > 80f && plane.DisplaySpeedKnots > 275f,
+                "condição para testar arfagem", plane);
+
+            var profile = new SerializedObject(plane).FindProperty("profile").objectReferenceValue;
+            if (new SerializedObject(profile).FindProperty("neutralLevelTrim").boolValue)
+            {
+                for (int i = 0; i < 220; i++)
+                    Tick(plane, default);
+                float altitude = plane.transform.position.y;
+                float speed = plane.DisplaySpeedKnots;
+                for (int i = 0; i < 180; i++)
+                    Tick(plane, default);
+                float heightChange = plane.transform.position.y - altitude;
+                Debug.Log($"FLIGHTLAB CHECK: {plane.name} em PC com arfagem neutra: {heightChange:+0.0;-0.0;0.0} m, " +
+                    $"{speed:0} → {plane.DisplaySpeedKnots:0} KCAS em 3,6 s.");
+                Require(!plane.Crashed && Mathf.Abs(heightChange) < 8f &&
+                    plane.DisplaySpeedKnots > speed && plane.Afterburner > 0.8f, "PC sem subida involuntária", plane);
+            }
+
+            for (int i = 0; i < 130; i++)
+            {
+                float roll = Mathf.Clamp((52f + plane.Roll) * 0.04f, -0.40f, 0.40f);
+                Tick(plane, new FlightControls(TrimPitch(plane, 8f), roll, 0f, 0f));
+            }
+            Require(!plane.Crashed && plane.Roll < -38f, "inclinação para testar arfagem sem A/D", plane);
+            float pitchStart = plane.Pitch;
+            for (int i = 0; i < 42; i++)
+                Tick(plane, new FlightControls(1f, 0f, 0f, 0f));
+            float pitchUp = plane.Pitch;
+            Require(!plane.Crashed && pitchUp > pitchStart + 1f, "S sem rolagem", plane);
+            for (int i = 0; i < 42; i++)
+                Tick(plane, new FlightControls(-1f, 0f, 0f, 0f));
+            Require(!plane.Crashed && plane.Pitch < pitchUp - 1f, "W sem rolagem", plane);
+            Debug.Log($"FLIGHTLAB CHECK: {plane.name} respondeu a S e W sem rolagem.");
         }
 
         private static void ValidateMenu()

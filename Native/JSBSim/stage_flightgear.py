@@ -13,7 +13,8 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from mig29_simcade import stage_mig29
+from install_local import stage_turbine
+from mig29_simcade import expression, stage_mig29
 
 
 def read_ac3d(contents, origin, require_gear=True):
@@ -135,6 +136,18 @@ def stage_f16(upstream, data_root):
         # Pushback and arresting gear aren't part of the free-flight prototype.
         root.remove(system)
     root.set("name", "FlightLab F-16A")
+    for engine in root.findall("./propulsion/engine[@file='F100-PW-229']"):
+        engine.set("file", "flightlab-f100")
+    pitch = root.find("./flight_control/channel[@name='Pitch']")
+    schedule = pitch.find("./scheduled_gain[@name='fcs/elevator-scheduler']")
+
+    # Retain AoA limiting when increasing alpha, but don't suppress the recovery input.
+    recovery = ET.Element("fcs_function", name="fcs/flightlab-elevator-schedule-alpha")
+    alpha = "aero/alpha-rad"
+    elevator = "fcs/elevator-cmd-limiter"
+    expression(ET.SubElement(recovery, "function"), ("ifthen", ("gt", ("product", alpha, elevator), 0), 0, alpha))
+    pitch.insert(list(pitch).index(schedule), recovery)
+    schedule.find("./table/independentVar").text = "fcs/flightlab-elevator-schedule-alpha"
     target = data_root / "aircraft/flightlab-f16/flightlab-f16.xml"
     target.parent.mkdir(parents=True, exist_ok=True)
     ET.indent(root)
@@ -157,6 +170,7 @@ def main():
         engine_path = data_root / f"engine/{case}.xml"
         engine_path.parent.mkdir(parents=True, exist_ok=True)
         copy2(args.jsbsim_source / f"engine/{case}.xml", engine_path)
+    stage_turbine(args.jsbsim_source / "engine/F100-PW-229.xml", data_root / "engine/flightlab-f100.xml", "FlightLab F100")
     stage_f16(args.jsbsim_source, data_root)
     stage_mig29(args.jsbsim_source, data_root)
     print("F-16 and MiG-29 local visuals and separate JSBSim profiles staged.")

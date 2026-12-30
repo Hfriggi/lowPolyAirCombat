@@ -19,3 +19,4 @@ MonoBehaviour:
   runwayStartHeight: 1.84
   sustainedTurnMinKnots: 225
   sustainedTurnAlphaLimit: 12
+  neutralLevelTrim: 1

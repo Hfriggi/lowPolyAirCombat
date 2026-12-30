@@ -87,7 +87,8 @@ namespace LowPolyAirCombat
             bool airbrake = pad?.leftShoulder.isPressed == true;
             if (keyboard != null)
             {
-                pitch += Axis(keyboard.sKey.isPressed, keyboard.wKey.isPressed);
+                if (keyboard.sKey.isPressed || keyboard.wKey.isPressed)
+                    pitch = Axis(keyboard.sKey.isPressed, keyboard.wKey.isPressed);
                 roll += Axis(keyboard.dKey.isPressed, keyboard.aKey.isPressed);
                 yaw += Axis(keyboard.eKey.isPressed, keyboard.qKey.isPressed);
                 throttle += Axis(keyboard.shiftKey.isPressed, keyboard.ctrlKey.isPressed);
