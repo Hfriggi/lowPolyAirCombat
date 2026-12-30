@@ -16,6 +16,7 @@ namespace LowPolyAirCombat.Editor
         {
             FlightLabSetup.PrepareBatch();
             ValidateMenu();
+            bool hasJsbsim = File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", "f15", "f15.xml"));
             foreach (string path in new[] { FlightLabSetup.CoastPath, FlightLabSetup.ValleyPath })
             {
                 EditorSceneManager.OpenScene(path);
@@ -23,11 +24,8 @@ namespace LowPolyAirCombat.Editor
                 ValidateTerrainLevels();
                 ValidateAtmosphere();
                 ValidateFlight();
-            }
-            if (File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", "f15", "f15.xml")))
-            {
-                EditorSceneManager.OpenScene(FlightLabSetup.CoastPath);
-                ValidateJsbsim();
+                if (hasJsbsim)
+                    ValidateJsbsim();
             }
             EditorSceneManager.OpenScene(FlightLabSetup.MenuPath);
             FlightLabSetup.BuildWindows();
@@ -129,10 +127,10 @@ namespace LowPolyAirCombat.Editor
             if (!menu)
                 throw new InvalidOperationException("Não há navegação de menu na cena inicial.");
             var buttons = menu.GetComponentsInChildren<Button>();
-            if (buttons.Length != 4 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
-                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 3)
+            if (buttons.Length != 3 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
+                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 2)
                 throw new InvalidOperationException("O menu não tem dois mapas e ações configuradas.");
-            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos, voo JSBSim e saída.");
+            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos e saída.");
         }
 
         private static void ValidateVisuals()

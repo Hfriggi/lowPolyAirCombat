@@ -41,7 +41,7 @@ namespace LowPolyAirCombat.Editor
                 "Aviso", "", 21, Ink);
             notice.gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1f, -1f);
             var simulation = Label(Box(root, "Modo de física", new Vector2(1f, 1f), new Vector2(-135f, -49f),
-                new Vector2(210f, 27f), Panel), "Motor", "JSBSim · Experimental", 15, Amber);
+                new Vector2(210f, 27f), Panel), "Motor", "JSBSim", 15, Amber);
             simulation.transform.parent.gameObject.SetActive(false);
 
             var pause = Rect(root, "Pausa", new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
@@ -105,12 +105,9 @@ namespace LowPolyAirCombat.Editor
             MenuText(rail, "Nome", "FlightLab", 56, Ink, -112f, FontStyle.Bold);
             MenuText(rail, "Modo", "F-15E  /  Voo livre", 20, Muted, -161f);
             MenuText(rail, "Ação", "Escolha um voo", 17, Ink, -224f);
-            var first = RegionButton(rail, "Ilha da Bruma", "Pista costeira · física FlightLab", -297f, coast, navigation.FlyCoast, out _);
-            RegionButton(rail, "Serra Âmbar", "Pista no vale · física FlightLab", -408f, valley, navigation.FlyValley, out _);
-            var experimental = RegionButton(rail, "JSBSim experimental", "Ilha da Bruma · modelo F-15 de referência",
-                -519f, coast, navigation.FlyExperimental, out var status);
-            navigation.ConfigureExperiment(experimental, status);
-            var exit = Button(Box(rail, "Sair", new Vector2(0f, 1f), new Vector2(101f, -625f), new Vector2(110f, 38f),
+            var first = RegionButton(rail, "Ilha da Bruma", "Pista costeira · colinas e mar", -297f, coast, navigation.FlyCoast);
+            RegionButton(rail, "Serra Âmbar", "Pista no vale · cristas rochosas", -408f, valley, navigation.FlyValley);
+            var exit = Button(Box(rail, "Sair", new Vector2(0f, 1f), new Vector2(101f, -519f), new Vector2(110f, 38f),
                 new Color32(39, 55, 58, 255)));
             Label(exit.GetComponent<RectTransform>(), "Rótulo", "Sair", 17, Ink);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(exit.onClick, navigation.Quit);
@@ -137,7 +134,7 @@ namespace LowPolyAirCombat.Editor
         }
 
         private static Button RegionButton(RectTransform rail, string name, string description, float y, Texture2D texture,
-            UnityEngine.Events.UnityAction action, out Text subtitle)
+            UnityEngine.Events.UnityAction action)
         {
             var tile = Box(rail, name, new Vector2(0f, 1f), new Vector2(267f, y), new Vector2(442f, 100f),
                 new Color32(34, 51, 55, 255));
@@ -150,7 +147,6 @@ namespace LowPolyAirCombat.Editor
             var sub = Label(Rect(tile, "Descrição", new Vector2(0f, 0.5f), new Vector2(247f, -17f), new Vector2(285f, 28f)),
                 "Descrição", description, 16, Muted);
             sub.alignment = TextAnchor.MiddleLeft;
-            subtitle = sub;
             Label(Rect(tile, "Indicação", new Vector2(1f, 0.5f), new Vector2(-26f, 1f), new Vector2(32f, 32f)),
                 "Indicação", "›", 36, Amber);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(button.onClick, action);

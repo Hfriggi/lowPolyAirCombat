@@ -574,10 +574,12 @@ Shader "Hidden/Sky/VolumetricClouds"
 
             #pragma multi_compile_local_fragment _ _LOW_RESOLUTION_CLOUDS
             #pragma multi_compile_local_fragment _ _OUTPUT_CLOUDS_DEPTH
+            #pragma multi_compile_local_fragment _ _LOCAL_VOLUMETRIC_CLOUDS
 
             #pragma multi_compile_fragment _ PHYSICALLY_BASED_SKY
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
         #if defined(PHYSICALLY_BASED_SKY)
             #include "Packages/com.jiaozi158.unity-physically-based-sky-urp/Shaders/PhysicallyBasedSkyRendering.hlsl"
@@ -628,6 +630,27 @@ Shader "Hidden/Sky/VolumetricClouds"
 
                     cloudsColor.xyz = volColor * (1.0 - cloudsColor.w) + (1.0 - volOpacity) * cloudsColor.xyz;
                 }
+            #endif
+
+            #ifdef _LOCAL_VOLUMETRIC_CLOUDS
+                // Looking down through local clouds, the aerial fog can extinguish most of their direct
+                // light. Approximate the remaining diffuse daylight on the composited cloud only.
+                // Premultiplied opacity keeps the fill off clear sightlines and preserves the terrain blend.
+                half opacity = saturate(1.0 - cloudsColor.a);
+                half luminance = Luminance(cloudsColor.rgb);
+            #ifdef UNITY_COLORSPACE_GAMMA
+                const half shadowKnee = 0.62;
+                const half diffuseFill = 0.40;
+            #else
+                const half shadowKnee = 0.343;
+                const half diffuseFill = 0.133;
+            #endif
+                half daylight = smoothstep(0.0, 0.25, _MainLightPosition.y)
+                    * saturate(2.0 * Luminance(_MainLightColor.rgb));
+                half shadow = saturate(1.0 - luminance / max(opacity * shadowKnee, 0.001));
+                half fill = daylight * diffuseFill * opacity * shadow * (0.70 + 0.30 * shadow);
+                cloudsColor.rgb = lerp(cloudsColor.rgb, luminance.xxx, 0.85 * shadow * daylight);
+                cloudsColor.rgb += fill * half3(0.99, 1.0, 1.03);
             #endif
 
                 return half4(cloudsColor.xyz, cloudsColor.w);

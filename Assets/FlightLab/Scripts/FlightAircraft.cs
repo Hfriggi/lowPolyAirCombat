@@ -61,7 +61,7 @@ namespace LowPolyAirCombat
             ? Mathf.Max(0f, hit.distance)
             : Mathf.Max(0f, SimulationPosition.y);
 
-        private void Awake() => Initialize(FlightLabNavigation.UseJsbsim);
+        private void Awake() => Initialize(useJsbsim: true);
         private void OnDestroy() => jsbsim?.Dispose();
 
         public void Configure(LayerMask groundLayer, Transform[] gearParts, Vector3 nose, Vector3 left, Vector3 right)

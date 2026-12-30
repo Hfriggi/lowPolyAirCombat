@@ -18,7 +18,7 @@ namespace LowPolyAirCombat.Editor
         internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
         internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
         private const string SceneLayoutPath = Local + "/.scene-layout";
-        private const string SceneLayout = "atmosphere-on-all-flight-maps";
+        private const string SceneLayout = "jsbsim-default-on-all-flight-maps";
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
         [MenuItem("FlightLab/Abrir cena")]

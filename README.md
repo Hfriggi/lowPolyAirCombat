@@ -11,12 +11,11 @@ Abra `Builds/FlightLab/FlightLab.exe` se a build já estiver presente. Mantenha
 todos os arquivos da pasta juntos. **Não é necessário abrir o Unity, a Steam
 ou o Tiny Combat Arena para rodar a build.**
 
-No menu, **JSBSim experimental** abre a Ilha da Bruma usando o JSBSim oficial
-1.3.3. As duas opções de voo livre mantêm a física FlightLab. A opção experimental
-usa a mesma malha do F-15E, mas roda o modelo de referência **F-15 Eagle (beta)**
-do JSBSim, não um modelo validado do Strike Eagle. O HUD mostra a velocidade
-calibrada (KCAS) nesse modo. A resposta dos comandos e a corrida de decolagem
-são diferentes: deixe o motor ganhar potência e use toques suaves no nariz.
+**Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
+O avião usa a malha do F-15E com o modelo de voo de referência **F-15 Eagle
+(beta)** do JSBSim, não um modelo validado do Strike Eagle. O HUD mostra a
+velocidade calibrada (KCAS). Deixe o motor ganhar potência durante a corrida
+de decolagem e use toques suaves no nariz.
 Não é necessário instalar Python ou um compilador para jogar.
 
 ## Rodar no Unity
@@ -59,7 +58,7 @@ rumo e pista. Para trocar de cenário, use **Esc → Menu principal**.
 ## Atmosfera dos mapas
 
 **Ilha da Bruma** e **Serra Âmbar** já iniciam com céu físico, névoa e nuvens
-volumétricas, inclusive ao voar com JSBSim na ilha. **F7** alterna entre **céu
+volumétricas. **F7** alterna entre **céu
 original**, **céu físico** e **céu físico + nuvens** em qualquer mapa. As
 sombras das nuvens ficam desligadas. Não há mais uma cena de laboratório
 separada no menu.
@@ -96,8 +95,8 @@ criar uma pasta por versão. Builds de diagnóstico ficam fora de `Builds/`.
 ## Preparar o JSBSim em um clone novo
 
 O plugin Windows x64 e os arquivos locais de avaliação não entram no Git. Sem
-eles, os dois voos FlightLab continuam disponíveis e o botão experimental fica
-desativado. Para gerar a DLL, use CMake, Ninja e um compilador C/C++ x64
+eles, o jogo informa no HUD que está usando a física de reserva do FlightLab.
+Para gerar a DLL, use CMake, Ninja e um compilador C/C++ x64
 em um terminal com o ambiente do compilador configurado:
 
 ```powershell
