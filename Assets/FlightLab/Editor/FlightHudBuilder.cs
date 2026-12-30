@@ -52,7 +52,7 @@ namespace LowPolyAirCombat.Editor
                 new Vector2(480f, 352f), Shell);
             Label(Rect(menu, "Título", new Vector2(0.5f, 0.84f), Vector2.zero, new Vector2(360f, 60f)), "Título", "Voo pausado", 29, Ink);
             Label(Rect(menu, "Controles", new Vector2(0.5f, 0.63f), Vector2.zero, new Vector2(440f, 70f)),
-                "Teclas", "W/S  Nariz    A/D  Rolagem    Q/E  Direção\nShift/Ctrl  Potência    G  Trem    B  Freio\nMouse direito  Orbitar    Rodinha  Zoom    M  Mapa\nF7  Atmosfera", 15, Muted);
+                "Teclas", "W/S  Nariz    A/D  Rolagem    Q/E  Direção\nShift/Ctrl  Potência    G  Trem    B  Freio\nMouse direito  Orbitar    Rodinha  Zoom    M  Mapa\nV  Freio aerodinâmico    F7  Atmosfera", 15, Muted);
             var resume = Action(menu, "Retomar", 0.40f, Mint, new Color32(23, 35, 24, 255));
             var restart = Action(menu, "Reiniciar na pista", 0.25f, new Color32(46, 67, 66, 255), Ink);
             var mainMenu = Action(menu, "Menu principal", 0.10f, new Color32(46, 67, 66, 255), Ink);

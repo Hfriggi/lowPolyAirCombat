@@ -16,7 +16,7 @@ namespace LowPolyAirCombat.Editor
         {
             FlightLabSetup.PrepareBatch();
             ValidateMenu();
-            bool hasJsbsim = File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", "f15", "f15.xml"));
+            bool hasJsbsim = File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", "flightlab-f15", "flightlab-f15.xml"));
             foreach (string path in new[] { FlightLabSetup.CoastPath, FlightLabSetup.ValleyPath })
             {
                 EditorSceneManager.OpenScene(path);
@@ -96,7 +96,8 @@ namespace LowPolyAirCombat.Editor
                     Tick(plane, new FlightControls(pitch, 0f, 0f, 1f));
                 }
                 Require(plane.HasFlown && !plane.Crashed && plane.DisplaySpeedKnots > 100f, "decolagem JSBSim", plane);
-                Debug.Log($"FLIGHTLAB CHECK: decolagem JSBSim ({plane.DisplaySpeedKnots:0} KCAS).");
+                Require(plane.Afterburner > 0.8f, "pós-combustão JSBSim em potência máxima", plane);
+                Debug.Log($"FLIGHTLAB CHECK: decolagem JSBSim ({plane.DisplaySpeedKnots:0} KCAS) com pós-combustão.");
                 plane.ToggleGear();
                 Require(!plane.GearDown, "comando de trem JSBSim", plane);
                 for (int i = 0; i < 175; i++)

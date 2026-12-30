@@ -56,7 +56,7 @@ namespace LowPolyAirCombat
             height.text = $"{(aircraft.Grounded ? 0f : aircraft.HeightAboveGround * MetresToFeet):0} ft";
             int runwayHeading = Mathf.RoundToInt(aircraft.Heading) % 360;
             heading.text = $"{(runwayHeading + 345) % 360:000}      {runwayHeading:000}°      {(runwayHeading + 15) % 360:000}";
-            throttle.text = $"Potência  {aircraft.Throttle:P0}";
+            throttle.text = aircraft.Afterburner > 0.01f ? $"PC  {aircraft.Throttle:P0}" : $"Potência  {aircraft.Throttle:P0}";
             gear.text = aircraft.GearDown ? "● Trem baixado" : "○ Trem recolhido";
             attitude.anchoredPosition = new Vector2(0f, -Mathf.Clamp(aircraft.Pitch * 2.4f, -70f, 70f));
             attitude.localRotation = Quaternion.Euler(0f, 0f, aircraft.Roll);
@@ -76,6 +76,11 @@ namespace LowPolyAirCombat
             {
                 notice.color = warning;
                 notice.text = "ESTOL  ·  Abaixe o nariz e ganhe velocidade";
+            }
+            else if (aircraft.AirbrakeExtended)
+            {
+                notice.color = normal;
+                notice.text = "Freio aerodinâmico";
             }
             else
             {

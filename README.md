@@ -13,9 +13,11 @@ ou o Tiny Combat Arena para rodar a build.**
 
 **Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
 O avião usa a malha do F-15E com o modelo de voo de referência **F-15 Eagle
-(beta)** do JSBSim, não um modelo validado do Strike Eagle. O HUD mostra a
-velocidade calibrada (KCAS). Deixe o motor ganhar potência durante a corrida
-de decolagem e use toques suaves no nariz.
+(beta)** do JSBSim ajustado para o jogo, não um modelo validado do Strike Eagle.
+O HUD mostra a velocidade calibrada (KCAS). Deixe o motor ganhar potência
+durante a corrida de decolagem e use toques suaves no nariz. A faixa final
+do acelerador aciona a pós-combustão no modelo de voo; o HUD indica **PC**
+quando ela está ativa.
 Não é necessário instalar Python ou um compilador para jogar.
 
 ## Rodar no Unity
@@ -45,6 +47,7 @@ fazem parte do Git. Não é necessário instalar Blender.
 | Direção no solo / guinada no ar | Q / E | Gatilho esquerdo / direito |
 | Trem de pouso | G | Y |
 | Frear no chão | B | A |
+| Usar freio aerodinâmico em voo | Segurar V | Segurar LB |
 | Orbitar a câmera | Botão direito do mouse + arrastar | Analógico direito |
 | Zoom da câmera | Rodinha do mouse | — |
 | Recentrar a câmera | C | Clique no analógico direito |
@@ -85,7 +88,7 @@ Confirme **Trem baixado**, reduza a potência com **Ctrl** e faça uma descida
 suave. Deixe o avião tocar antes de pressionar **B**. Se aparecer aviso de
 estol, abaixe o nariz e aumente a potência.
 
-Com a potência alta, as plumas dos motores aparecem; motor, vento, rolagem e
+Com a pós-combustão ativa, as plumas dos motores aparecem; motor, vento, rolagem e
 toque na pista têm efeitos sonoros originais. Não há música.
 
 Para atualizar a build, feche o jogo e use **FlightLab → Gerar build Windows**
@@ -105,6 +108,10 @@ cmake -S Native/JSBSim -B docs/jsbsim-build -G Ninja -DCMAKE_BUILD_TYPE=Release 
 cmake --build docs/jsbsim-build --target FlightLabJSBSim
 python Native/JSBSim/install_local.py docs/jsbsim-source docs/jsbsim-build
 ```
+
+O instalador gera um perfil aerodinâmico local do FlightLab sem alterar o
+XML original. Cada aeronave referencia seu próprio `FlightProfile`, que
+seleciona o modelo JSBSim, a faixa de potência e a disponibilidade do freio.
 
 No Unity, use **FlightLab → Regerar cenas** e então **Play**. O modelo fornecido
 pelo JSBSim é destinado à avaliação local: o aviso no XML não autoriza a venda

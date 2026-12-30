@@ -4,6 +4,35 @@ import argparse
 from pathlib import Path
 from shutil import copy2
 import re
+import xml.etree.ElementTree as ET
+
+
+def stage_f15_profile(source, destination):
+    """Keep the upstream data intact and author a local, game-tuned aircraft variant."""
+    ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
+    tree = ET.parse(source, parser=ET.XMLParser(target=ET.TreeBuilder(insert_comments=True)))
+    aircraft = tree.getroot()
+    aircraft.set("name", "FlightLab F-15")
+    rudder_gain = aircraft.find(".//aerosurface_scale[@name='Rudder Control']/gain")
+    rudder_travel = aircraft.find(".//kinematic[@name='rudder position']/traverse")
+    drag = aircraft.find("./aerodynamics/axis[@name='DRAG']")
+    if rudder_gain is None or rudder_travel is None or drag is None:
+        raise ValueError("Unexpected upstream F-15 flight model")
+
+    # Simcade tuning, not a claim about the performance of a real aircraft.
+    rudder_gain.text = str(float(rudder_gain.text) * 1.20)
+    for duration in rudder_travel.findall("setting/time"):
+        duration.text = str(float(duration.text) * 0.55)
+
+    effect = ET.SubElement(drag, "function", name="aero/force/flightlab-speedbrake")
+    ET.SubElement(effect, "description").text = "FlightLab gameplay speedbrake drag"
+    product = ET.SubElement(effect, "product")
+    for prop in ("aero/qbar-psf", "metrics/Sw-sqft", "fcs/speedbrake-pos-norm"):
+        ET.SubElement(product, "property").text = prop
+    ET.SubElement(product, "value").text = "0.065"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    ET.indent(tree)
+    tree.write(destination, encoding="utf-8", xml_declaration=True)
 
 
 def main():
@@ -38,6 +67,7 @@ def main():
         target = data_root / destination
         target.parent.mkdir(parents=True, exist_ok=True)
         copy2(args.jsbsim_source / source, target)
+    stage_f15_profile(args.jsbsim_source / "aircraft/f15/f15.xml", data_root / "aircraft/flightlab-f15/flightlab-f15.xml")
     print("Plugin and evaluation data staged for Unity.")
 
 

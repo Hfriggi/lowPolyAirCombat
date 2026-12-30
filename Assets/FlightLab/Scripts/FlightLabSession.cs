@@ -64,6 +64,7 @@ namespace LowPolyAirCombat
             float yaw = pad == null ? 0f : pad.rightTrigger.ReadValue() - pad.leftTrigger.ReadValue();
             float throttle = pad == null ? 0f : (pad.dpad.up.isPressed ? 1f : 0f) - (pad.dpad.down.isPressed ? 1f : 0f);
             bool brake = pad?.buttonSouth.isPressed == true;
+            bool airbrake = pad?.leftShoulder.isPressed == true;
             if (keyboard != null)
             {
                 pitch += Axis(keyboard.sKey.isPressed, keyboard.wKey.isPressed);
@@ -71,10 +72,11 @@ namespace LowPolyAirCombat
                 yaw += Axis(keyboard.eKey.isPressed, keyboard.qKey.isPressed);
                 throttle += Axis(keyboard.shiftKey.isPressed, keyboard.ctrlKey.isPressed);
                 brake |= keyboard.bKey.isPressed;
+                airbrake |= keyboard.vKey.isPressed;
             }
 
             aircraft.Controls = new FlightControls(Mathf.Clamp(pitch, -1f, 1f), Mathf.Clamp(roll, -1f, 1f),
-                Mathf.Clamp(yaw, -1f, 1f), Mathf.Clamp(throttle, -1f, 1f), brake);
+                Mathf.Clamp(yaw, -1f, 1f), Mathf.Clamp(throttle, -1f, 1f), brake, airbrake);
         }
 
         private static int Axis(bool positive, bool negative) => (positive ? 1 : 0) - (negative ? 1 : 0);

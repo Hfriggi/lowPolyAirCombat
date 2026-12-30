@@ -7,20 +7,23 @@ namespace LowPolyAirCombat
     {
         public readonly float Pitch, Roll, Yaw, ThrottleChange;
         public readonly bool Brake;
+        public readonly bool Airbrake;
 
-        public FlightControls(float pitch, float roll, float yaw, float throttleChange, bool brake = false)
+        public FlightControls(float pitch, float roll, float yaw, float throttleChange, bool brake = false, bool airbrake = false)
         {
             Pitch = pitch;
             Roll = roll;
             Yaw = yaw;
             ThrottleChange = throttleChange;
             Brake = brake;
+            Airbrake = airbrake;
         }
     }
 
     [RequireComponent(typeof(Rigidbody))]
     public sealed class FlightAircraft : MonoBehaviour
     {
+        [SerializeField] private FlightProfile profile;
         [SerializeField] private LayerMask groundMask;
         [SerializeField] private Transform[] gearVisuals = Array.Empty<Transform>();
         [SerializeField] private Vector3 noseWheel;
@@ -49,6 +52,9 @@ namespace LowPolyAirCombat
         public int Landings { get; private set; }
         public bool HasFlown { get; private set; }
         public bool UsingJsbsim => jsbsim != null;
+        public float Afterburner => UsingJsbsim && nativeState.Afterburning
+            ? Mathf.Clamp01(profile.EngineCommand(Throttle) - 1f) : 0f;
+        public bool AirbrakeExtended => UsingJsbsim && nativeState.AirbrakePosition > 0.05f;
         public string SimulationNotice { get; private set; }
         public float Speed => UsingJsbsim ? nativeState.Velocity.magnitude : body.linearVelocity.magnitude;
         public float DisplaySpeedKnots => UsingJsbsim ? nativeState.CalibratedKnots : Speed * KnotsPerMetrePerSecond;
@@ -64,8 +70,9 @@ namespace LowPolyAirCombat
         private void Awake() => Initialize(useJsbsim: true);
         private void OnDestroy() => jsbsim?.Dispose();
 
-        public void Configure(LayerMask groundLayer, Transform[] gearParts, Vector3 nose, Vector3 left, Vector3 right)
+        public void Configure(FlightProfile flightProfile, LayerMask groundLayer, Transform[] gearParts, Vector3 nose, Vector3 left, Vector3 right)
         {
+            profile = flightProfile;
             groundMask = groundLayer;
             gearVisuals = gearParts;
             noseWheel = nose;
@@ -87,7 +94,7 @@ namespace LowPolyAirCombat
 
         private void PrepareJsbsim()
         {
-            if (!JsbsimFlightModel.IsAvailable())
+            if (!profile || !JsbsimFlightModel.IsAvailable(profile.ModelId))
             {
                 SimulationNotice = "JSBSim indisponível · física do FlightLab";
                 return;
@@ -98,7 +105,7 @@ namespace LowPolyAirCombat
             if (Physics.Raycast(spawnPosition + Vector3.up, Vector3.down, out var hit, 20f, groundMask))
                 nativeOrigin.y = hit.point.y;
 
-            try { jsbsim = new JsbsimFlightModel(nativeOrigin, groundMask); }
+            try { jsbsim = new JsbsimFlightModel(profile.ModelId, nativeOrigin, groundMask); }
             catch (InvalidOperationException error) { UseFallback(error); }
         }
 
@@ -164,7 +171,7 @@ namespace LowPolyAirCombat
             if (Crashed)
                 return;
 
-            Throttle = Mathf.Clamp01(Throttle + input.ThrottleChange * 0.48f * step);
+            Throttle = Mathf.Clamp01(Throttle + input.ThrottleChange * (profile ? profile.ThrottleRate : 0.48f) * step);
             if (UsingJsbsim)
             {
                 SimulateJsbsim(input, step);
@@ -194,7 +201,11 @@ namespace LowPolyAirCombat
         {
             float previousSink = nativeState.Velocity.y;
             Vector3 previousPosition = nativePosition;
-            try { nativeState = jsbsim.Advance(input, Throttle, GearDown, step); }
+            try
+            {
+                nativeState = jsbsim.Advance(input, profile.EngineCommand(Throttle), GearDown,
+                    profile.HasAirbrake && input.Airbrake && HasFlown && !Grounded, step);
+            }
             catch (InvalidOperationException error)
             {
                 Debug.LogError(error.Message, this);

@@ -8,6 +8,7 @@
 #include <models/FGInertial.h>
 #include <models/FGPropagate.h>
 #include <models/FGPropulsion.h>
+#include <models/propulsion/FGTurbine.h>
 
 #include <algorithm>
 #include <cmath>
@@ -29,8 +30,8 @@ namespace {
     struct State {
         double east, up, north;
         double velocityEast, velocityUp, velocityNorth;
-        double roll, pitch, heading, calibratedKnots, alpha;
-        int grounded, stallWarning;
+        double roll, pitch, heading, calibratedKnots, alpha, airbrakePosition;
+        int grounded, stallWarning, afterburning;
     };
 
     JSBSim::FGLocation MakeOrigin(const JSBSim::FGInertial& inertial)
@@ -105,17 +106,18 @@ namespace {
                 throw std::runtime_error("JSBSim could not initialize " + model);
             next->GetPropulsion()->InitRunning(-1);
             sim = std::move(next);
-            Commands(0.0, 0.0, 0.0, throttle, false, true);
+            Commands(0.0, 0.0, 0.0, throttle, false, true, false);
         }
 
-        void Commands(double pitch, double roll, double yaw, double throttle, bool brake, bool gear)
+        void Commands(double pitch, double roll, double yaw, double throttle, bool brake, bool gear, bool airbrake)
         {
             auto fcs = sim->GetFCS();
             fcs->SetDeCmd(-std::clamp(pitch, -1.0, 1.0));
             fcs->SetDaCmd(std::clamp(roll, -1.0, 1.0));
             fcs->SetDrCmd(-std::clamp(yaw, -1.0, 1.0));
             fcs->SetDsCmd(std::clamp(yaw, -1.0, 1.0));
-            fcs->SetThrottleCmd(-1, std::clamp(throttle, 0.0, 1.0));
+            fcs->SetThrottleCmd(-1, std::clamp(throttle, 0.0, 2.0));
+            fcs->SetDsbCmd(airbrake ? 1.0 : 0.0);
             fcs->SetMixtureCmd(-1, 1.0);
             fcs->SetGearCmd(gear ? 1.0 : 0.0);
             fcs->SetLBrake(brake ? 1.0 : 0.0);
@@ -130,11 +132,22 @@ namespace {
             const auto vel = origin.GetTec2l() * propagate->GetLocation().GetTl2ec() * propagate->GetVel();
             const auto angles = propagate->GetEuler();
             const auto aux = sim->GetAuxiliary();
+            bool afterburning = false;
+            const auto propulsion = sim->GetPropulsion();
+            for (size_t i = 0; i < propulsion->GetNumEngines(); ++i)
+            {
+                const auto engine = propulsion->GetEngine(static_cast<unsigned int>(i));
+                if (engine->GetType() == JSBSim::FGEngine::etTurbine &&
+                    static_cast<const JSBSim::FGTurbine*>(engine.get())->GetAugmentation())
+                    afterburning = true;
+            }
             State state{
                 local(2) * FeetToMeters, -local(3) * FeetToMeters, local(1) * FeetToMeters,
                 vel(2) * FeetToMeters, -vel(3) * FeetToMeters, vel(1) * FeetToMeters,
                 angles(1), angles(2), angles(3), aux->GetVcalibratedKTS(), aux->Getalpha(),
-                sim->GetGroundReactions()->GetWOW() ? 1 : 0, sim->GetAerodynamics()->GetStallWarn() > 0.5 ? 1 : 0
+                sim->GetFCS()->GetDsbPos(JSBSim::ofNorm),
+                sim->GetGroundReactions()->GetWOW() ? 1 : 0, sim->GetAerodynamics()->GetStallWarn() > 0.5 ? 1 : 0,
+                afterburning ? 1 : 0
             };
             if (!std::isfinite(state.east) || !std::isfinite(state.up) || !std::isfinite(state.north) ||
                 !std::isfinite(state.velocityEast) || !std::isfinite(state.velocityUp) || !std::isfinite(state.velocityNorth) ||
@@ -161,6 +174,7 @@ namespace {
 
 extern "C" {
     __declspec(dllexport) const char* fl_version() noexcept { return JSBSIM_VERSION; }
+    __declspec(dllexport) int fl_abi_version() noexcept { return 2; }
     __declspec(dllexport) const char* fl_error() noexcept { return lastError.c_str(); }
 
     __declspec(dllexport) int fl_create(const char* path, const char* model, SampleGround ground, Aircraft** out) noexcept
@@ -180,10 +194,10 @@ extern "C" {
     }
 
     __declspec(dllexport) int fl_step(Aircraft* plane, int ticks, double pitch, double roll, double yaw,
-                                     double throttle, int brake, int gear, State* out) noexcept
+                                     double throttle, int brake, int gear, int airbrake, State* out) noexcept
     {
         return Try([&] {
-            plane->Commands(pitch, roll, yaw, throttle, brake != 0, gear != 0);
+            plane->Commands(pitch, roll, yaw, throttle, brake != 0, gear != 0, airbrake != 0);
             for (int i = 0; i < ticks; i++)
                 if (!plane->sim->Run())
                     throw std::runtime_error("JSBSim stopped before completing the step.");

@@ -20,7 +20,7 @@ namespace LowPolyAirCombat
 
         private void LateUpdate()
         {
-            float target = aircraft.Crashed ? 0f : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.72f, 0.99f, aircraft.Throttle));
+            float target = aircraft.Crashed ? 0f : aircraft.Afterburner;
             burn = Mathf.MoveTowards(burn, target, Time.deltaTime * 2.8f);
             for (int i = 0; i < plumes.Length; i++)
             {

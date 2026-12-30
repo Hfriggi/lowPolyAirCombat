@@ -18,7 +18,7 @@ namespace LowPolyAirCombat.Editor
         internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
         internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
         private const string SceneLayoutPath = Local + "/.scene-layout";
-        private const string SceneLayout = "jsbsim-default-on-all-flight-maps";
+        private const string SceneLayout = "per-aircraft-flight-profiles";
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
         [MenuItem("FlightLab/Abrir cena")]
@@ -290,11 +290,23 @@ namespace LowPolyAirCombat.Editor
                     part.gameObject.SetActive(false);
 
             var aircraft = root.AddComponent<FlightAircraft>();
-            aircraft.Configure(FlightLabTerrain.GroundMask, gearParts,
+            aircraft.Configure(F15Profile(), FlightLabTerrain.GroundMask, gearParts,
                 new Vector3(0f, -1.14f, 3.57f), new Vector3(-1.42f, -1.14f, -1.80f), new Vector3(1.42f, -1.14f, -1.80f));
             root.AddComponent<FlightSound>().Configure(aircraft);
             FlightExhaustBuilder.Create(aircraft, visual.transform);
             return aircraft;
+        }
+
+        private static FlightProfile F15Profile()
+        {
+            const string path = "Assets/FlightLab/Settings/F15FlightProfile.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<FlightProfile>(path);
+            if (profile)
+                return profile;
+            profile = ScriptableObject.CreateInstance<FlightProfile>();
+            profile.Configure("flightlab-f15", 0.82f, true);
+            AssetDatabase.CreateAsset(profile, path);
+            return profile;
         }
 
         private static bool IsGearPart(Transform part) => part.name is "GearMainL" or "GearMainR" or "GearNose";

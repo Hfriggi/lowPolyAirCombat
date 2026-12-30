@@ -20,8 +20,8 @@ namespace LowPolyAirCombat
         internal struct State
         {
             private double east, up, north, velocityEast, velocityUp, velocityNorth;
-            private double roll, pitch, heading, calibratedKnots, alpha;
-            private int grounded, stallWarning;
+            private double roll, pitch, heading, calibratedKnots, alpha, airbrakePosition;
+            private int grounded, stallWarning, afterburning;
 
             internal Vector3 Offset => new((float)east, (float)up, (float)north);
             internal Vector3 Velocity => new((float)velocityEast, (float)velocityUp, (float)velocityNorth);
@@ -30,6 +30,8 @@ namespace LowPolyAirCombat
                 Quaternion.AngleAxis(-(float)roll * Mathf.Rad2Deg, Vector3.forward);
             internal float CalibratedKnots => Mathf.Max(0f, (float)calibratedKnots);
             internal bool Grounded => grounded != 0;
+            internal bool Afterburning => afterburning != 0;
+            internal float AirbrakePosition => (float)airbrakePosition;
             internal bool StallWarning => stallWarning != 0 || (Math.Abs(alpha) > 0.34 && calibratedKnots > 40.0);
         }
 
@@ -44,22 +46,22 @@ namespace LowPolyAirCombat
 
         private static string DataRoot => Path.Combine(Application.streamingAssetsPath, "JSBSim");
 
-        internal static bool IsAvailable()
+        internal static bool IsAvailable(string modelId)
         {
-            if (!File.Exists(Path.Combine(DataRoot, "aircraft", "f15", "f15.xml")))
+            if (string.IsNullOrEmpty(modelId) || !File.Exists(Path.Combine(DataRoot, "aircraft", modelId, modelId + ".xml")))
                 return false;
-            try { return Version() != IntPtr.Zero; }
+            try { return AbiVersion() == 2; }
             catch (DllNotFoundException) { return false; }
             catch (BadImageFormatException) { return false; }
             catch (EntryPointNotFoundException) { return false; }
         }
 
-        internal JsbsimFlightModel(Vector3 runwayOrigin, LayerMask ground)
+        internal JsbsimFlightModel(string modelId, Vector3 runwayOrigin, LayerMask ground)
         {
             origin = runwayOrigin;
             groundMask = ground;
             groundCallback = QueryGround;
-            Check(Create(DataRoot, "f15", groundCallback, out handle));
+            Check(Create(DataRoot, modelId, groundCallback, out handle));
         }
 
         internal State Reset(float heading)
@@ -69,13 +71,13 @@ namespace LowPolyAirCombat
             return state;
         }
 
-        internal State Advance(FlightControls input, float throttle, bool gearDown, float time)
+        internal State Advance(FlightControls input, float throttle, bool gearDown, bool airbrake, float time)
         {
             remainder += time;
             int ticks = (int)((remainder + 1e-7) / NativeStep);
             remainder = Math.Max(0.0, remainder - ticks * NativeStep);
             Check(Step(handle, ticks, input.Pitch, input.Roll, input.Yaw, throttle,
-                input.Brake ? 1 : 0, gearDown ? 1 : 0, out var state));
+                input.Brake ? 1 : 0, gearDown ? 1 : 0, airbrake ? 1 : 0, out var state));
             return state;
         }
 
@@ -106,8 +108,8 @@ namespace LowPolyAirCombat
                 throw new InvalidOperationException("JSBSim: " + Marshal.PtrToStringUTF8(Error()));
         }
 
-        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "fl_version")]
-        private static extern IntPtr Version();
+        [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "fl_abi_version")]
+        private static extern int AbiVersion();
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "fl_error")]
         private static extern IntPtr Error();
@@ -125,6 +127,6 @@ namespace LowPolyAirCombat
 
         [DllImport(Library, CallingConvention = CallingConvention.Cdecl, EntryPoint = "fl_step")]
         private static extern int Step(IntPtr aircraft, int ticks, double pitch, double roll, double yaw,
-            double throttle, int brake, int gear, out State state);
+            double throttle, int brake, int gear, int airbrake, out State state);
     }
 }
