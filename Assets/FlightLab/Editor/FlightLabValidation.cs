@@ -25,7 +25,8 @@ namespace LowPolyAirCombat.Editor
                 ValidateAtmosphere();
                 ValidateFlight();
                 if (hasJsbsim)
-                    ValidateJsbsim();
+                    ValidateJsbsim(UnityEngine.Object.FindAnyObjectByType<FlightAircraft>());
+                ValidateRoster();
             }
             EditorSceneManager.OpenScene(FlightLabSetup.MenuPath);
             FlightLabSetup.BuildWindows();
@@ -73,9 +74,35 @@ namespace LowPolyAirCombat.Editor
             Debug.Log($"FLIGHTLAB CHECK: {EditorSceneManager.GetActiveScene().name} com céu físico, nuvens e fallback.");
         }
 
-        private static void ValidateJsbsim()
+        private static void ValidateRoster()
         {
-            var plane = UnityEngine.Object.FindAnyObjectByType<FlightAircraft>();
+            var session = UnityEngine.Object.FindAnyObjectByType<FlightLabSession>();
+            var roster = new SerializedObject(session).FindProperty("roster");
+            var defaultPlane = UnityEngine.Object.FindAnyObjectByType<FlightAircraft>();
+            for (int i = 1; i < roster.arraySize; i++)
+            {
+                var entry = roster.GetArrayElementAtIndex(i);
+                var label = entry.FindPropertyRelative("label").stringValue;
+                var prefab = (FlightAircraft)entry.FindPropertyRelative("prefab").objectReferenceValue;
+                if (!prefab)
+                    throw new InvalidOperationException($"O seletor não possui prefab de voo para {label}.");
+                var plane = UnityEngine.Object.Instantiate(prefab, defaultPlane.transform.position, defaultPlane.transform.rotation);
+                defaultPlane.gameObject.SetActive(false);
+                try
+                {
+                    ValidateJsbsim(plane);
+                    Debug.Log($"FLIGHTLAB CHECK: {label} em {EditorSceneManager.GetActiveScene().name}.");
+                }
+                finally
+                {
+                    UnityEngine.Object.DestroyImmediate(plane.gameObject);
+                    defaultPlane.gameObject.SetActive(true);
+                }
+            }
+        }
+
+        private static void ValidateJsbsim(FlightAircraft plane)
+        {
             var mode = Physics.simulationMode;
             var body = plane.GetComponent<Rigidbody>();
             var interpolation = body.interpolation;
@@ -128,10 +155,12 @@ namespace LowPolyAirCombat.Editor
             if (!menu)
                 throw new InvalidOperationException("Não há navegação de menu na cena inicial.");
             var buttons = menu.GetComponentsInChildren<Button>();
-            if (buttons.Length != 3 || buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
+            var roster = new SerializedObject(menu).FindProperty("roster");
+            if (roster.arraySize < 1 || buttons.Length != 3 + roster.arraySize ||
+                buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
                 menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 2)
-                throw new InvalidOperationException("O menu não tem dois mapas e ações configuradas.");
-            Debug.Log("FLIGHTLAB CHECK: menu com os dois destinos e saída.");
+                throw new InvalidOperationException("O menu não tem o seletor de aeronaves, os dois mapas e a saída.");
+            Debug.Log($"FLIGHTLAB CHECK: menu com {roster.arraySize} aeronaves, dois destinos e saída.");
         }
 
         private static void ValidateVisuals()

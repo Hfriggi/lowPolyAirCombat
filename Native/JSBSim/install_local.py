@@ -19,10 +19,20 @@ def stage_f15_profile(source, destination):
     if rudder_gain is None or rudder_travel is None or drag is None:
         raise ValueError("Unexpected upstream F-15 flight model")
 
+    aileron_travel = aircraft.find(".//kinematic[@name='aileron pos norm']/traverse")
+    aileron_gains = [aircraft.find(f".//aerosurface_scale[@name='{side} Aileron Control']/gain")
+                     for side in ("Left", "Right")]
+    if aileron_travel is None or any(gain is None for gain in aileron_gains):
+        raise ValueError("Unexpected upstream F-15 aileron model")
+
     # Simcade tuning, not a claim about the performance of a real aircraft.
     rudder_gain.text = str(float(rudder_gain.text) * 1.20)
     for duration in rudder_travel.findall("setting/time"):
         duration.text = str(float(duration.text) * 0.55)
+    for gain in aileron_gains:
+        gain.text = str(float(gain.text) * 1.28)
+    for duration in aileron_travel.findall("setting/time"):
+        duration.text = str(float(duration.text) * 0.50)
 
     effect = ET.SubElement(drag, "function", name="aero/force/flightlab-speedbrake")
     ET.SubElement(effect, "description").text = "FlightLab gameplay speedbrake drag"

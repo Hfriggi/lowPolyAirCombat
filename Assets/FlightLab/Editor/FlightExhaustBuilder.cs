@@ -10,6 +10,14 @@ namespace LowPolyAirCombat.Editor
     {
         internal static void Create(FlightAircraft aircraft, Transform visual)
         {
+            var parts = visual.GetComponentsInChildren<Transform>(true);
+            var positions = new[] { "NozzleIntL", "NozzleIntR" }.Select(name => parts.Single(part => part.name == name))
+                .Select(nozzle => aircraft.transform.InverseTransformPoint(nozzle.position) + Vector3.back * 0.72f).ToArray();
+            Create(aircraft, positions);
+        }
+
+        internal static void Create(FlightAircraft aircraft, Vector3[] positions)
+        {
             string materialPath = FlightLabSetup.Local + "/Exhaust.mat";
             var material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (!material)
@@ -21,15 +29,12 @@ namespace LowPolyAirCombat.Editor
                 AssetDatabase.CreateAsset(material, materialPath);
             }
             Mesh mesh = MeshAsset();
-            var parts = visual.GetComponentsInChildren<Transform>(true);
-            var plumes = new MeshRenderer[2];
+            var plumes = new MeshRenderer[positions.Length];
             for (int i = 0; i < plumes.Length; i++)
             {
-                string name = i == 0 ? "NozzleIntL" : "NozzleIntR";
-                var nozzle = parts.Single(part => part.name == name);
-                var root = new GameObject("Pluma " + name, typeof(MeshFilter), typeof(MeshRenderer));
+                var root = new GameObject($"Pluma {i + 1}", typeof(MeshFilter), typeof(MeshRenderer));
                 root.transform.SetParent(aircraft.transform, false);
-                root.transform.localPosition = aircraft.transform.InverseTransformPoint(nozzle.position) + Vector3.back * 0.72f;
+                root.transform.localPosition = positions[i];
                 root.GetComponent<MeshFilter>().sharedMesh = mesh;
                 plumes[i] = root.GetComponent<MeshRenderer>();
                 plumes[i].enabled = false;

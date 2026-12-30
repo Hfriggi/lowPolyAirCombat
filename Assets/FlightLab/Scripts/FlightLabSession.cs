@@ -3,22 +3,42 @@ using UnityEngine.InputSystem;
 
 namespace LowPolyAirCombat
 {
+    [DefaultExecutionOrder(-100)]
     public sealed class FlightLabSession : MonoBehaviour
     {
         [SerializeField] private FlightAircraft aircraft;
         [SerializeField] private ChaseCamera chaseCamera;
         [SerializeField] private FlightHud hud;
         [SerializeField] private FlightMapOverlay map;
+        [SerializeField] private FlightAircraftOption[] roster;
 
         private enum Overlay { None, Pause, Map }
         private Overlay overlay;
 
-        public void Configure(FlightAircraft plane, ChaseCamera chase, FlightHud instruments, FlightMapOverlay navigation)
+        public void Configure(FlightAircraft plane, ChaseCamera chase, FlightHud instruments, FlightMapOverlay navigation,
+            FlightAircraftOption[] options)
         {
             aircraft = plane;
             chaseCamera = chase;
             hud = instruments;
             map = navigation;
+            roster = options;
+        }
+
+        private void Awake()
+        {
+            var selected = System.Array.Find(roster, option => option.Id == FlightLabNavigation.SelectedAircraft);
+            if (selected is null || !selected.Prefab)
+                return;
+
+            var defaultAircraft = aircraft;
+            defaultAircraft.gameObject.SetActive(false);
+            aircraft = Instantiate(selected.Prefab, defaultAircraft.transform.position, defaultAircraft.transform.rotation);
+            aircraft.name = selected.Label + " · Aeronave";
+            chaseCamera.Track(aircraft.transform);
+            hud.Track(aircraft);
+            map.Track(aircraft);
+            Destroy(defaultAircraft.gameObject);
         }
 
         private void Update()

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
@@ -18,7 +19,8 @@ namespace LowPolyAirCombat.Editor
         internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
         internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
         private const string SceneLayoutPath = Local + "/.scene-layout";
-        private const string SceneLayout = "per-aircraft-flight-profiles";
+        private const string SceneLayout = "selectable-aircraft";
+        private static string SceneVersion => $"{SceneLayout}:{IsStaged("F16", "flightlab-f16")}:{IsStaged("MiG29", "flightlab-mig29")}";
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
         [MenuItem("FlightLab/Abrir cena")]
@@ -82,7 +84,7 @@ namespace LowPolyAirCombat.Editor
             Environment.GetEnvironmentVariable("FLIGHTLAB_F15_BUNDLE") ?? AircraftImporter.SteamBundle;
 
         private static bool ScenesAreCurrent() => Scenes.All(File.Exists)
-            && File.Exists(SceneLayoutPath) && File.ReadAllText(SceneLayoutPath) == SceneLayout;
+            && File.Exists(SceneLayoutPath) && File.ReadAllText(SceneLayoutPath) == SceneVersion;
 
         private static void Prepare(string bundlePath)
         {
@@ -97,19 +99,20 @@ namespace LowPolyAirCombat.Editor
             PlayerSettings.defaultScreenHeight = 720;
 
             var visual = AircraftImporter.GetOrImport(bundlePath);
+            var roster = BuildRoster(visual);
             var material = GetHudMaterial();
             var coast = FlightLabTerrain.BuildMap(false);
             var valley = FlightLabTerrain.BuildMap(true);
-            CreateFlightScene(visual, material, coast, false, CoastPath, atmosphereRenderer);
-            CreateFlightScene(visual, material, valley, true, ValleyPath, atmosphereRenderer);
-            CreateMenu(visual, material, coast, valley);
+            CreateFlightScene(roster, material, coast, false, CoastPath, atmosphereRenderer);
+            CreateFlightScene(roster, material, valley, true, ValleyPath, atmosphereRenderer);
+            CreateMenu(roster, material, coast, valley);
             EditorBuildSettings.scenes = Scenes.Select(path => new EditorBuildSettingsScene(path, true)).ToArray();
             AssetDatabase.SaveAssets();
-            File.WriteAllText(SceneLayoutPath, SceneLayout);
+            File.WriteAllText(SceneLayoutPath, SceneVersion);
             Debug.Log("FLIGHTLAB: menu e dois mapas com atmosfera padrão preparados.");
         }
 
-        private static void CreateFlightScene(GameObject visual, Material material, Texture2D chart, bool valley, string path,
+        private static void CreateFlightScene(FlightAircraftOption[] roster, Material material, Texture2D chart, bool valley, string path,
             int atmosphereRenderer)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -117,7 +120,7 @@ namespace LowPolyAirCombat.Editor
             FlightLabTerrain.Create(environment.transform, valley);
             CreateLighting(valley);
 
-            var aircraft = CreateAircraft(visual);
+            var aircraft = CreateAircraft(roster[0].Visual);
             var camera = CreateCamera();
             camera.gameObject.AddComponent<AudioListener>();
             var chase = camera.gameObject.AddComponent<ChaseCamera>();
@@ -128,22 +131,22 @@ namespace LowPolyAirCombat.Editor
             var hud = FlightHudBuilder.Create(aircraft, session, material);
             FlightLabAtmosphereBuilder.Create(camera, FlightHudBuilder.CreateAtmosphereStatus(hud, material), atmosphereRenderer);
             var map = FlightHudBuilder.CreateMap(aircraft, valley ? "Serra Âmbar" : "Ilha da Bruma", chart, material);
-            session.Configure(aircraft, chase, hud, map);
+            session.Configure(aircraft, chase, hud, map, roster);
             SaveScene(scene, path);
         }
 
-        private static void CreateMenu(GameObject model, Material material, Texture2D coast, Texture2D valley)
+        private static void CreateMenu(FlightAircraftOption[] roster, Material material, Texture2D coast, Texture2D valley)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             FlightLabTerrain.Create(new GameObject("Cenário de fundo").transform, false);
             CreateLighting(false);
-            var plane = (GameObject)PrefabUtility.InstantiatePrefab(model);
-            plane.transform.SetPositionAndRotation(new Vector3(3f, FlightLabTerrain.Surface + 2.145f, -952f),
-                Quaternion.Euler(0f, 151f, 0f) * model.transform.localRotation);
+            var preview = new GameObject("Posição da aeronave em exibição").transform;
+            preview.SetPositionAndRotation(new Vector3(3f, FlightLabTerrain.Surface, -952f),
+                Quaternion.Euler(0f, 151f, 0f));
             var camera = CreateCamera();
             Vector3 position = new(25f, 10.8f, -977f);
             camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(new Vector3(-10f, 7f, -951f) - position));
-            FlightHudBuilder.CreateMenu(coast, valley, material);
+            FlightHudBuilder.CreateMenu(coast, valley, material, roster, preview);
             SaveScene(scene, MenuPath);
         }
 
@@ -264,25 +267,12 @@ namespace LowPolyAirCombat.Editor
 
         private static FlightAircraft CreateAircraft(GameObject prefab)
         {
-            var root = new GameObject("F-15E · Aeronave", typeof(Rigidbody));
-            Vector3 spawn = new(0f, FlightLabTerrain.Surface + 2.145f, FlightLabTerrain.RunwayStart + 132f);
-            root.transform.position = spawn;
+            var root = AircraftRoot("F-15E", 9400f, 17.4f, 0.82f);
+            root.transform.position = new Vector3(0f, FlightLabTerrain.Surface + 2.145f, FlightLabTerrain.RunwayStart + 132f);
             var visual = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
             // The FBX's root rotation converts its authored axes to Unity's +Z forward.
             visual.transform.localPosition = Vector3.zero;
             visual.transform.localRotation = prefab.transform.localRotation;
-
-            var body = root.GetComponent<Rigidbody>();
-            body.mass = 9400f;
-            body.interpolation = RigidbodyInterpolation.Interpolate;
-            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
-            body.angularDamping = 0.03f;
-            var fuselage = root.AddComponent<CapsuleCollider>();
-            fuselage.direction = 2;
-            fuselage.center = new Vector3(0f, 0.31f, 0.2f);
-            fuselage.height = 17.4f;
-            fuselage.radius = 0.82f;
-            body.centerOfMass = Vector3.zero;
 
             var gearParts = visual.GetComponentsInChildren<Transform>(true).Where(IsGearPart).ToArray();
             foreach (var part in visual.GetComponentsInChildren<Transform>(true))
@@ -297,14 +287,78 @@ namespace LowPolyAirCombat.Editor
             return aircraft;
         }
 
-        private static FlightProfile F15Profile()
+        private static GameObject AircraftRoot(string label, float mass, float length, float radius)
         {
-            const string path = "Assets/FlightLab/Settings/F15FlightProfile.asset";
+            var root = new GameObject(label + " · Aeronave", typeof(Rigidbody));
+            var body = root.GetComponent<Rigidbody>();
+            body.mass = mass;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            body.angularDamping = 0.03f;
+            var fuselage = root.AddComponent<CapsuleCollider>();
+            fuselage.direction = 2;
+            fuselage.center = new Vector3(0f, 0.31f, 0.2f);
+            fuselage.height = length;
+            fuselage.radius = radius;
+            body.centerOfMass = Vector3.zero;
+            return root;
+        }
+
+        private static bool IsStaged(string key, string model) => FlightGearVisualImporter.IsStaged(key)
+            && File.Exists(Path.Combine(Application.streamingAssetsPath, "JSBSim", "aircraft", model, model + ".xml"));
+
+        private static FlightAircraftOption[] BuildRoster(GameObject f15)
+        {
+            var options = new List<FlightAircraftOption> { new("f15", "F-15E", f15) };
+            if (IsStaged("F16", "flightlab-f16"))
+                options.Add(BuildOption("F16", "f16", "F-16A", "flightlab-f16", 1.93f, 8400f, 13.6f, 0.72f,
+                    new Vector3(0f, -0.85f, 3.02f), new Vector3(1.22f, -0.75f, -0.56f),
+                    new[] { new Vector3(0f, 0f, -4.65f) }, 245f, 10.5f));
+            if (IsStaged("MiG29", "flightlab-mig29"))
+                options.Add(BuildOption("MiG29", "mig29", "MiG-29", "flightlab-mig29", 1.84f, 12800f, 16f, 0.96f,
+                    new Vector3(0f, -0.7f, 2.69f), new Vector3(1.61f, -0.7f, -0.85f),
+                    new[] { new Vector3(-0.96f, -0.18f, -5.7f), new Vector3(0.96f, -0.18f, -5.7f) }, 225f, 12f));
+            return options.ToArray();
+        }
+
+        private static FlightAircraftOption BuildOption(string key, string id, string label, string model,
+            float runwayHeight, float mass, float length, float radius, Vector3 nose, Vector3 right,
+            Vector3[] engines, float assistSpeed, float assistAlpha)
+        {
+            var visual = FlightGearVisualImporter.Import(key, label);
+            var profile = GetProfile(key + "FlightProfile", model, assistSpeed, runwayHeight, assistAlpha);
+            var root = AircraftRoot(label, mass, length, radius);
+            try
+            {
+                var skin = (GameObject)PrefabUtility.InstantiatePrefab(visual, root.transform);
+                var aircraft = root.AddComponent<FlightAircraft>();
+                var left = new Vector3(-right.x, right.y, right.z);
+                aircraft.Configure(profile, FlightLabTerrain.GroundMask,
+                    new[] { skin.transform.Find(FlightGearVisualImporter.GearName) }, nose, left, right);
+                root.AddComponent<FlightSound>().Configure(aircraft);
+                FlightExhaustBuilder.Create(aircraft, engines);
+                var prefab = PrefabUtility.SaveAsPrefabAsset(root, $"{Local}/FlightGear/{key}/Aircraft.prefab");
+                if (!prefab)
+                    throw new InvalidOperationException($"Não foi possível salvar a aeronave {label}.");
+                return new FlightAircraftOption(id, label, visual, prefab.GetComponent<FlightAircraft>());
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        private static FlightProfile F15Profile()
+            => GetProfile("F15FlightProfile", "flightlab-f15", 200f);
+
+        private static FlightProfile GetProfile(string filename, string model, float turnAssist, float height = 2.42f, float alpha = 11f)
+        {
+            string path = $"Assets/FlightLab/Settings/{filename}.asset";
             var profile = AssetDatabase.LoadAssetAtPath<FlightProfile>(path);
             if (profile)
                 return profile;
             profile = ScriptableObject.CreateInstance<FlightProfile>();
-            profile.Configure("flightlab-f15", 0.82f, true);
+            profile.Configure(model, 0.82f, true, turnAssist, height, alpha);
             AssetDatabase.CreateAsset(profile, path);
             return profile;
         }

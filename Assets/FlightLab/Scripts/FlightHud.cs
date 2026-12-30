@@ -41,6 +41,8 @@ namespace LowPolyAirCombat
             restart.onClick.AddListener(session.Restart);
         }
 
+        internal void Track(FlightAircraft plane) => aircraft = plane;
+
         public void ShowPause(bool visible)
         {
             pausePanel.SetActive(visible);

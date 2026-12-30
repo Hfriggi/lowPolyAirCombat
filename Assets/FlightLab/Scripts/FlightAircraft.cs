@@ -129,7 +129,7 @@ namespace LowPolyAirCombat
             {
                 try
                 {
-                    nativeState = jsbsim.Reset(spawnRotation.eulerAngles.y);
+                    nativeState = jsbsim.Reset(spawnRotation.eulerAngles.y, profile.RunwayStartHeight);
                     ApplyNativePose(true);
                     SimulationNotice = null;
                     return;
@@ -203,7 +203,9 @@ namespace LowPolyAirCombat
             Vector3 previousPosition = nativePosition;
             try
             {
-                nativeState = jsbsim.Advance(input, profile.EngineCommand(Throttle), GearDown,
+                float pitch = profile.LimitTurnPull(input.Pitch, Throttle, nativeState);
+                var commands = new FlightControls(pitch, input.Roll, input.Yaw, input.ThrottleChange, input.Brake, input.Airbrake);
+                nativeState = jsbsim.Advance(commands, profile.EngineCommand(Throttle), GearDown,
                     profile.HasAirbrake && input.Airbrake && HasFlown && !Grounded, step);
             }
             catch (InvalidOperationException error)

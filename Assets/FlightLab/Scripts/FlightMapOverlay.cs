@@ -17,6 +17,8 @@ namespace LowPolyAirCombat
             positionStatus = status;
         }
 
+        internal void Track(FlightAircraft plane) => aircraft = plane;
+
         private void LateUpdate()
         {
             Vector3 p = aircraft.transform.position;

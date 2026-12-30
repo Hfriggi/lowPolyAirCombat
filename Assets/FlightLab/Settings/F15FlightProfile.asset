@@ -16,3 +16,5 @@ MonoBehaviour:
   throttleRate: 0.48
   dryPowerEndsAt: 0.82
   airbrake: 1
+  sustainedTurnMinKnots: 200
+  sustainedTurnAlphaLimit: 11

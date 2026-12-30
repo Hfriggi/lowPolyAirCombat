@@ -18,6 +18,8 @@ namespace LowPolyAirCombat
 
         private void Start() => Snap();
 
+        internal void Track(Transform target) => aircraft = target;
+
         public void Orbit(Vector2 degrees)
         {
             yaw = Mathf.Repeat(yaw + degrees.x + 180f, 360f) - 180f;

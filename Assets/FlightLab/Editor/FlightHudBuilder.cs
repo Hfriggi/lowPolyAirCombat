@@ -91,7 +91,8 @@ namespace LowPolyAirCombat.Editor
             return map;
         }
 
-        internal static void CreateMenu(Texture2D coast, Texture2D valley, Material material)
+        internal static void CreateMenu(Texture2D coast, Texture2D valley, Material material,
+            FlightAircraftOption[] roster, Transform previewPoint)
         {
             var root = CanvasRoot("Menu principal");
             var navigation = root.gameObject.AddComponent<FlightLabNavigation>();
@@ -103,15 +104,26 @@ namespace LowPolyAirCombat.Editor
             rail.anchoredPosition = new Vector2(268f, 0f);
             Box(rail, "Linha", new Vector2(0f, 1f), new Vector2(71f, -54f), new Vector2(50f, 3f), Amber);
             MenuText(rail, "Nome", "FlightLab", 56, Ink, -112f, FontStyle.Bold);
-            MenuText(rail, "Modo", "F-15E  /  Voo livre", 20, Muted, -161f);
-            MenuText(rail, "Ação", "Escolha um voo", 17, Ink, -224f);
-            var first = RegionButton(rail, "Ilha da Bruma", "Pista costeira · colinas e mar", -297f, coast, navigation.FlyCoast);
-            RegionButton(rail, "Serra Âmbar", "Pista no vale · cristas rochosas", -408f, valley, navigation.FlyValley);
-            var exit = Button(Box(rail, "Sair", new Vector2(0f, 1f), new Vector2(101f, -519f), new Vector2(110f, 38f),
+            MenuText(rail, "Aeronave", "Escolha a aeronave", 17, Ink, -184f);
+            var buttons = new Button[roster.Length];
+            for (int i = 0; i < roster.Length; i++)
+            {
+                var option = roster[i];
+                var tab = Box(rail, option.Label, new Vector2(0f, 1f), new Vector2(115f + i * 145f, -226f),
+                    new Vector2(138f, 44f), new Color32(43, 60, 61, 255));
+                Label(tab, "Aeronave", option.Label, 18, Ink);
+                var button = buttons[i] = Button(tab);
+                UnityEditor.Events.UnityEventTools.AddStringPersistentListener(button.onClick, navigation.SelectAircraft, option.Id);
+            }
+            navigation.Configure(roster, buttons, previewPoint);
+            MenuText(rail, "Mapa", "Escolha o mapa", 17, Ink, -293f);
+            RegionButton(rail, "Ilha da Bruma", "Pista costeira · colinas e mar", -363f, coast, navigation.FlyCoast);
+            RegionButton(rail, "Serra Âmbar", "Pista no vale · cristas rochosas", -474f, valley, navigation.FlyValley);
+            var exit = Button(Box(rail, "Sair", new Vector2(0f, 1f), new Vector2(101f, -567f), new Vector2(110f, 38f),
                 new Color32(39, 55, 58, 255)));
             Label(exit.GetComponent<RectTransform>(), "Rótulo", "Sair", 17, Ink);
             UnityEditor.Events.UnityEventTools.AddPersistentListener(exit.onClick, navigation.Quit);
-            AddEvents().firstSelectedGameObject = first.gameObject;
+            AddEvents().firstSelectedGameObject = buttons[0].gameObject;
             UseMaterial(root, material);
         }
 

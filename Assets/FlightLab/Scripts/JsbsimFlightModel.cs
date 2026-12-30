@@ -7,7 +7,6 @@ namespace LowPolyAirCombat
 {
     internal sealed class JsbsimFlightModel : IDisposable
     {
-        internal const float StartHeight = 2.42f;
         private const string Library = "FlightLabJSBSim";
         private const double NativeStep = 0.01;
         private readonly Vector3 origin;
@@ -29,6 +28,8 @@ namespace LowPolyAirCombat
                 Quaternion.AngleAxis(-(float)pitch * Mathf.Rad2Deg, Vector3.right) *
                 Quaternion.AngleAxis(-(float)roll * Mathf.Rad2Deg, Vector3.forward);
             internal float CalibratedKnots => Mathf.Max(0f, (float)calibratedKnots);
+            internal float RollDegrees => (float)roll * Mathf.Rad2Deg;
+            internal float AngleOfAttackDegrees => (float)alpha * Mathf.Rad2Deg;
             internal bool Grounded => grounded != 0;
             internal bool Afterburning => afterburning != 0;
             internal float AirbrakePosition => (float)airbrakePosition;
@@ -64,10 +65,10 @@ namespace LowPolyAirCombat
             Check(Create(DataRoot, modelId, groundCallback, out handle));
         }
 
-        internal State Reset(float heading)
+        internal State Reset(float heading, float runwayHeight)
         {
             remainder = 0.0;
-            Check(ResetNative(handle, StartHeight, heading, 0.0, 0.0, 0.0, out var state));
+            Check(ResetNative(handle, runwayHeight, heading, 0.0, 0.0, 0.0, out var state));
             return state;
         }
 

@@ -1,9 +1,10 @@
 # Low Poly Air Combat — FlightLab
 
-Protótipo de voo livre para Windows. Escolha **Ilha da Bruma** (costa e colinas)
-ou **Serra Âmbar** (vale e cristas rochosas) no menu. Você começa na pista com o
-F-15E e pode taxiar, decolar e pousar. Os dois cenários são originais e funcionam
-offline. Ainda não há cockpit, combate ou campanha.
+Protótipo de voo livre para Windows. No menu, escolha uma aeronave e voe na
+**Ilha da Bruma** (costa e colinas) ou na **Serra Âmbar** (vale e cristas rochosas).
+O F-15E é a seleção inicial; o F-16A e o MiG-29 aparecem quando seus dados
+locais são preparados. Os dois cenários começam na pista e funcionam offline.
+Ainda não há cockpit, combate ou campanha.
 
 ## Jogar a build local
 
@@ -12,12 +13,22 @@ todos os arquivos da pasta juntos. **Não é necessário abrir o Unity, a Steam
 ou o Tiny Combat Arena para rodar a build.**
 
 **Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
-O avião usa a malha do F-15E com o modelo de voo de referência **F-15 Eagle
+O F-15E usa a malha do Strike Eagle com o modelo de voo de referência **F-15 Eagle
 (beta)** do JSBSim ajustado para o jogo, não um modelo validado do Strike Eagle.
 O HUD mostra a velocidade calibrada (KCAS). Deixe o motor ganhar potência
 durante a corrida de decolagem e use toques suaves no nariz. A faixa final
 do acelerador aciona a pós-combustão no modelo de voo; o HUD indica **PC**
 quando ela está ativa.
+
+No F-15, a assistência de curva entra gradualmente acima de 200 KCAS, com
+pós-combustão e asas inclinadas. Ao segurar **S**, ela limita a puxada excessiva
+para ajudar a conservar energia; não trava a velocidade nem atua em baixa
+velocidade ou em manobra vertical. Incline o avião com **A/D** para iniciar
+a curva.
+O F-16A usa a definição F-16A do JSBSim como base, com visual do FlightGear.
+O MiG-29 tem visual do FlightGear e dinâmica simcade independente em JSBSim;
+não usa os coeficientes do F-15 nem executa YASim. Nenhum dos novos perfis
+está homologado contra tabelas de desempenho reais.
 Não é necessário instalar Python ou um compilador para jogar.
 
 ## Rodar no Unity
@@ -26,7 +37,7 @@ Não é necessário instalar Python ou um compilador para jogar.
    raiz deste repositório. Use o editor **6000.7.1f1**.
 2. Após a importação, escolha **FlightLab → Abrir cena** no menu do Editor.
    A primeira abertura prepara o menu, as duas cenas e uma cópia local do modelo.
-3. Pressione **Play** no Unity e escolha um mapa no menu. Se estiver com cenas
+3. Pressione **Play** no Unity e escolha uma aeronave e um mapa. Se estiver com cenas
    geradas por uma versão anterior, use **FlightLab → Regerar cenas** primeiro.
 
 Se o editor não encontrar o modelo, indique o arquivo sem extensão
@@ -36,6 +47,21 @@ O pacote vem do mod [Global Skies Collection][gsc], de Viperu Zeiro e
 colaboradores. O projeto não altera o download da Oficina nem depende do jogo
 original depois de gerar a cópia local. O modelo importado e a cena gerada não
 fazem parte do Git. Não é necessário instalar Blender.
+
+### Preparar F-16A e MiG-29 localmente
+
+Com os ZIPs `f16.zip` e `Mig-29.zip` fornecidos pelo usuário em `docs/avioes`,
+e a fonte do JSBSim 1.3.3 já disponível:
+
+```powershell
+python -m pip install Pillow
+python -B Native/JSBSim/stage_flightgear.py docs/jsbsim-source docs/avioes
+```
+
+Use o caminho real da fonte do JSBSim no primeiro argumento do script.
+Depois escolha **FlightLab → Regerar cenas**. A conversão AC3D e as texturas
+ficam locais, junto aos avisos de licença originais dos dois pacotes.
+Confira as condições de redistribuição antes de publicar esses visuais.
 
 ## Controles
 
