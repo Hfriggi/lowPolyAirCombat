@@ -44,8 +44,9 @@ a curva.
 O F-16A usa a definição F-16A do JSBSim como base, com visual do FlightGear.
 O MiG-29 tem visual do FlightGear e dinâmica simcade independente em JSBSim;
 não usa os coeficientes do F-15 nem executa YASim. Em voo rápido com as asas
-próximas da horizontal, o MiG-29 compensa a tendência de subir com o comando
-de arfagem solto. O piloto continua no controle com **S/W**. Nenhum dos novos perfis
+próximas da horizontal, ao soltar **S/W** o MiG-29 tende a manter a trajetória
+comandada em vez de voltar automaticamente ao voo nivelado. O piloto continua
+no controle com **S/W**. Nenhum dos novos perfis
 está homologado contra tabelas de desempenho reais.
 Não é necessário instalar Python ou um compilador para jogar.
 

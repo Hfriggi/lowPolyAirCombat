@@ -98,15 +98,16 @@ def stage_mig29(upstream, data_root):
                           ("wave", None))),
             ("SIDE", (), (("sideslip", ("product", -0.65, beta)),
                           ("rudder", ("product", 0.11, rudder)))),
-            ("ROLL", ("metrics/bw-ft",), (("dihedral", ("product", -0.09, beta)),
+            ("ROLL", ("metrics/bw-ft",), (("dihedral", ("product", -0.035, beta)),
                                           ("aileron", ("product", 0.075, aileron)),
-                                          ("damping", ("product", -0.55, roll_rate)))),
+                                          ("damping", ("product", -0.72, roll_rate)))),
             ("PITCH", ("metrics/cbarw-ft",), (("stability", ("sum", 0.04, ("product", -0.52, alpha))),
                                              ("elevator", ("product", -0.22, elevator)),
-                                             ("damping", ("product", -10, pitch_rate)))),
+                                             ("damping", ("product", -30, pitch_rate)))),
             ("YAW", ("metrics/bw-ft",), (("stability", ("product", 0.15, beta)),
                                          ("rudder", ("product", -0.08, rudder)),
-                                         ("damping", ("product", -0.35, yaw_rate))))):
+                                         # Remove the oscillation after yaw/roll input without locking heading.
+                                         ("damping", ("product", -1.45, yaw_rate))))):
         forces = ET.SubElement(aero, "axis", name=axis)
         for name, value in terms:
             force = ET.SubElement(forces, "function", name=f"aero/flightlab/{axis.lower()}/{name}")

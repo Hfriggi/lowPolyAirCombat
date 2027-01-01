@@ -41,7 +41,7 @@ namespace LowPolyAirCombat
         private JsbsimFlightModel.State nativeState;
         private Vector3 nativeOrigin;
         private Vector3 nativePosition;
-        private float neutralPitchBias;
+        private FlightProfile.PitchTrim pitchTrim;
         private const float KnotsPerMetrePerSecond = 1.94384f;
 
         public FlightControls Controls { private get; set; }
@@ -118,7 +118,7 @@ namespace LowPolyAirCombat
             body.rotation = spawnRotation;
             Controls = default;
             Throttle = 0f;
-            neutralPitchBias = 0f;
+            pitchTrim = default;
             Grounded = true;
             hadWheelContact = true;
             awaitingTouchdown = false;
@@ -205,9 +205,7 @@ namespace LowPolyAirCombat
             Vector3 previousPosition = nativePosition;
             try
             {
-                float pitch = HasFlown && Mathf.Approximately(input.Pitch, 0f)
-                    ? profile.LevelPitch(nativeState, step, ref neutralPitchBias)
-                    : profile.LimitTurnPull(input.Pitch, Throttle, nativeState);
+                float pitch = profile.PitchCommand(input.Pitch, Throttle, HasFlown, nativeState, step, ref pitchTrim);
                 var commands = new FlightControls(pitch, input.Roll, input.Yaw, input.ThrottleChange, input.Brake, input.Airbrake);
                 nativeState = jsbsim.Advance(commands, profile.EngineCommand(Throttle), GearDown,
                     profile.HasAirbrake && input.Airbrake && HasFlown && !Grounded, step);

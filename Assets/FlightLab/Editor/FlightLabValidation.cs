@@ -166,17 +166,8 @@ namespace LowPolyAirCombat.Editor
             var profile = new SerializedObject(plane).FindProperty("profile").objectReferenceValue;
             if (new SerializedObject(profile).FindProperty("neutralLevelTrim").boolValue)
             {
-                for (int i = 0; i < 220; i++)
-                    Tick(plane, default);
-                float altitude = plane.transform.position.y;
-                float speed = plane.DisplaySpeedKnots;
-                for (int i = 0; i < 180; i++)
-                    Tick(plane, default);
-                float heightChange = plane.transform.position.y - altitude;
-                Debug.Log($"FLIGHTLAB CHECK: {plane.name} em PC com arfagem neutra: {heightChange:+0.0;-0.0;0.0} m, " +
-                    $"{speed:0} → {plane.DisplaySpeedKnots:0} KCAS em 3,6 s.");
-                Require(!plane.Crashed && Mathf.Abs(heightChange) < 8f &&
-                    plane.DisplaySpeedKnots > speed && plane.Afterburner > 0.8f, "PC sem subida involuntária", plane);
+                ValidateMig29ClimbAndYaw(plane);
+                LevelFlight(plane);
             }
 
             for (int i = 0; i < 130; i++)
@@ -194,6 +185,69 @@ namespace LowPolyAirCombat.Editor
                 Tick(plane, new FlightControls(-1f, 0f, 0f, 0f));
             Require(!plane.Crashed && plane.Pitch < pitchUp - 1f, "W sem rolagem", plane);
             Debug.Log($"FLIGHTLAB CHECK: {plane.name} respondeu a S e W sem rolagem.");
+        }
+
+        private static void LevelFlight(FlightAircraft plane)
+        {
+            for (int i = 0; i < 225; i++)
+            {
+                float pitch = Mathf.Clamp(-0.16f - 0.038f * plane.VerticalSpeed, -0.65f, 0.65f);
+                float roll = Mathf.Clamp(plane.Roll * 0.055f, -0.5f, 0.5f);
+                Tick(plane, new FlightControls(pitch, roll, 0f, 0f));
+            }
+        }
+
+        private static void ValidateMig29ClimbAndYaw(FlightAircraft plane)
+        {
+            LevelFlight(plane);
+            for (int i = 0; i < 100; i++)
+                Tick(plane, default);
+            float altitude = plane.transform.position.y;
+            float heading = plane.Heading;
+            float speed = plane.DisplaySpeedKnots;
+            for (int i = 0; i < 120; i++)
+                Tick(plane, default);
+            float heightChange = plane.transform.position.y - altitude;
+            Debug.Log($"FLIGHTLAB CHECK: MiG-29 em PC nivelado: {heightChange:0.0} m em 2,4 s.");
+            Require(!plane.Crashed && Mathf.Abs(heightChange) < 9f && plane.Afterburner > 0.8f &&
+                plane.DisplaySpeedKnots > speed, "MiG-29: PC em voo nivelado não inicia subida", plane);
+
+            float biggestHeadingChange = 0f;
+            float lastPitch = plane.Pitch;
+            for (int i = 0; i < 75; i++)
+            {
+                Tick(plane, new FlightControls(1f, 0f, 0f, 0f));
+                Require(!plane.Crashed && !plane.Stalled && plane.Pitch >= lastPitch - 0.55f,
+                    "MiG-29: puxada sustentada sem derrubar o nariz", plane);
+                biggestHeadingChange = Mathf.Max(biggestHeadingChange, Mathf.Abs(Mathf.DeltaAngle(heading, plane.Heading)));
+                lastPitch = plane.Pitch;
+            }
+            float climbRate = plane.VerticalSpeed;
+            Require(climbRate > 20f && biggestHeadingChange < 6f, "MiG-29: sobe sem guinada involuntária", plane);
+            float maximumNoseDropRate = 0f;
+            for (int i = 0; i < 125; i++)
+            {
+                Tick(plane, default);
+                maximumNoseDropRate = Mathf.Max(maximumNoseDropRate, (lastPitch - plane.Pitch) / Step);
+                lastPitch = plane.Pitch;
+            }
+            Debug.Log($"FLIGHTLAB CHECK: MiG-29 em PC: subida {climbRate:0.0} → {plane.VerticalSpeed:0.0} m/s " +
+                $"após soltar S; maior ajuste do nariz {maximumNoseDropRate:0.0}°/s. Desvio de rumo na puxada: {biggestHeadingChange:0.0}°.");
+            Require(!plane.Crashed && plane.VerticalSpeed > climbRate * 0.65f &&
+                maximumNoseDropRate < 22f && Mathf.Abs(Mathf.DeltaAngle(heading, plane.Heading)) < 8f,
+                "MiG-29: soltar S mantém a subida sem desvio de rumo", plane);
+
+            float beforeYaw = plane.Heading;
+            for (int i = 0; i < 32; i++)
+                Tick(plane, new FlightControls(0f, 0f, 0.20f, 0f));
+            Require(Mathf.DeltaAngle(beforeYaw, plane.Heading) > 1f, "MiG-29: leme comandado continua respondendo", plane);
+            for (int i = 0; i < 90; i++)
+                Tick(plane, default);
+            float afterYaw = plane.Heading;
+            for (int i = 0; i < 40; i++)
+                Tick(plane, default);
+            Require(!plane.Crashed && Mathf.Abs(Mathf.DeltaAngle(afterYaw, plane.Heading)) < 5f,
+                "MiG-29: guinada residual amortece após soltar o leme", plane);
         }
 
         private static void ValidateMenu()

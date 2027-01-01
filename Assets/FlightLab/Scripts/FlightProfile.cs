@@ -14,6 +14,13 @@ namespace LowPolyAirCombat
         [SerializeField, Range(6f, 18f)] private float sustainedTurnAlphaLimit = 11f;
         [SerializeField] private bool neutralLevelTrim;
 
+        // Per-flight state, not part of the shared profile asset.
+        internal struct PitchTrim
+        {
+            internal float TargetPath, Bias, LastCommand;
+            internal bool PilotMoved;
+        }
+
         internal string ModelId => modelId;
         internal float ThrottleRate => throttleRate;
         internal bool HasAirbrake => airbrake;
@@ -45,29 +52,55 @@ namespace LowPolyAirCombat
             return Mathf.Lerp(pull, permitted, bankBlend * speedBlend);
         }
 
-        internal float LevelPitch(JsbsimFlightModel.State state, float step, ref float trimBias)
+        internal float PitchCommand(float input, float power, bool airborne, JsbsimFlightModel.State state,
+            float step, ref PitchTrim trimState)
         {
-            if (!neutralLevelTrim || state.Grounded || state.StallWarning)
-                return 0f;
+            if (!neutralLevelTrim)
+                return LimitTurnPull(input, power, state);
+            if (!airborne || state.Grounded)
+            {
+                trimState = default;
+                return input;
+            }
 
             float speed = state.CalibratedKnots;
-            float bankBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(45f, 20f, Mathf.Abs(state.RollDegrees)));
-            float weight = bankBlend * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(165f, 225f, speed));
-            if (weight <= 0f)
-                return 0f;
-
             var velocity = state.Velocity;
             float horizontalSpeed = new Vector2(velocity.x, velocity.z).magnitude;
             float flightPath = Mathf.Atan2(velocity.y, horizontalSpeed) * Mathf.Rad2Deg;
-            float speedRatio = 170f / speed;
-            // Estimate level-flight trim for the simcade airframe, then correct residual climb or sink.
-            float alpha = Mathf.Clamp((0.70f * speedRatio * speedRatio - 0.15f) / 4.5f, -0.035f, 0.18f);
-            float trim = (0.52f * alpha - 0.04f) / 0.22f;
-            // Learn only the near-level bias; don't accumulate trim during a deliberate climb or dive.
-            trimBias = Mathf.Abs(flightPath) < 2f
-                ? Mathf.Clamp(trimBias - flightPath * 0.012f * step * weight, -0.12f, 0.12f)
-                : Mathf.MoveTowards(trimBias, 0f, 0.06f * step);
-            return weight * Mathf.Clamp(trim + trimBias - 0.037f * flightPath, -0.65f, 0.45f);
+            if (Mathf.Abs(input) > 0.02f)
+            {
+                trimState.PilotMoved = true;
+                // Don't drive into high alpha with full digital pull. Still allow immediate push to recover.
+                float pullLimit = Mathf.Clamp(0.42f + (14f - state.AngleOfAttackDegrees) * 0.075f, 0.12f, 1f);
+                trimState.LastCommand = Mathf.Min(pullLimit, input);
+                return trimState.LastCommand;
+            }
+
+            if (trimState.PilotMoved)
+            {
+                trimState.TargetPath = Mathf.Abs(flightPath) < 2f ? 0f : Mathf.Clamp(flightPath, -60f, 60f);
+                trimState.Bias = 0f;
+                trimState.PilotMoved = false;
+            }
+
+            float bankBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(45f, 20f, Mathf.Abs(state.RollDegrees)));
+            float weight = bankBlend * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(165f, 225f, speed));
+            float command = 0f;
+            if (weight > 0f && !state.StallWarning)
+            {
+                float pathError = flightPath - trimState.TargetPath;
+                float speedRatio = 170f / speed;
+                // Estimate trim for the simcade airframe, then correct drift around the commanded path.
+                float alpha = Mathf.Clamp((0.70f * speedRatio * speedRatio - 0.15f) / 4.5f, -0.035f, 0.18f);
+                float equilibrium = (0.52f * alpha - 0.04f) / 0.22f;
+                trimState.Bias = Mathf.Abs(pathError) < 2f
+                    ? Mathf.Clamp(trimState.Bias - pathError * 0.012f * step * weight, -0.12f, 0.12f)
+                    : Mathf.MoveTowards(trimState.Bias, 0f, 0.06f * step);
+                command = weight * Mathf.Clamp(equilibrium + trimState.Bias - 0.024f * pathError, -0.65f, 0.45f);
+            }
+
+            trimState.LastCommand = Mathf.Lerp(trimState.LastCommand, command, 1f - Mathf.Exp(-5.5f * step));
+            return trimState.LastCommand;
         }
 
         public void Configure(string model, float dryPowerEnd, bool hasAirbrake, float turnAssistMinKnots = 0f,
