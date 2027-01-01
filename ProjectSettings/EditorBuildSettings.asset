@@ -14,4 +14,7 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/FlightLab/Local/AmberRange.unity
     guid: 2d90700977700634f9d82b782ea54559
+  - enabled: 1
+    path: Assets/FlightLab/Local/MapPackFlight.unity
+    guid: 846dca4a4b574a348a31ba0609e96973
   m_configObjects: {}

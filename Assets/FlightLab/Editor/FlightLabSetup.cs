@@ -17,9 +17,10 @@ namespace LowPolyAirCombat.Editor
         internal const string MenuPath = Local + "/" + FlightLabNavigation.Menu + ".unity";
         internal const string CoastPath = Local + "/" + FlightLabNavigation.Coast + ".unity";
         internal const string ValleyPath = Local + "/" + FlightLabNavigation.Valley + ".unity";
-        internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath };
+        internal const string CustomPath = Local + "/" + FlightLabNavigation.Custom + ".unity";
+        internal static readonly string[] Scenes = { MenuPath, CoastPath, ValleyPath, CustomPath };
         private const string SceneLayoutPath = Local + "/.scene-layout";
-        private const string SceneLayout = "selectable-aircraft";
+        private const string SceneLayout = "map-pack-menu-v1";
         private static string SceneVersion => $"{SceneLayout}:{IsStaged("F16", "flightlab-f16")}:{IsStaged("MiG29", "flightlab-mig29")}";
         private const string BuildPath = "Builds/FlightLab/FlightLab.exe";
 
@@ -105,6 +106,7 @@ namespace LowPolyAirCombat.Editor
             var valley = FlightLabTerrain.BuildMap(true);
             CreateFlightScene(roster, material, coast, false, CoastPath, atmosphereRenderer);
             CreateFlightScene(roster, material, valley, true, ValleyPath, atmosphereRenderer);
+            CreateFlightScene(roster, material, null, false, CustomPath, atmosphereRenderer, custom: true);
             CreateMenu(roster, material, coast, valley);
             EditorBuildSettings.scenes = Scenes.Select(path => new EditorBuildSettingsScene(path, true)).ToArray();
             AssetDatabase.SaveAssets();
@@ -113,14 +115,23 @@ namespace LowPolyAirCombat.Editor
         }
 
         private static void CreateFlightScene(FlightAircraftOption[] roster, Material material, Texture2D chart, bool valley, string path,
-            int atmosphereRenderer)
+            int atmosphereRenderer, bool custom = false)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var environment = new GameObject("Cenário");
-            FlightLabTerrain.Create(environment.transform, valley);
+            MapPackWorld world = null;
+            if (custom)
+            {
+                world = environment.AddComponent<MapPackWorld>();
+                world.Configure(MapPackTerrainMaterial());
+            }
+            else
+                FlightLabTerrain.Create(environment.transform, valley);
             CreateLighting(valley);
 
             var aircraft = CreateAircraft(roster[0].Visual);
+            if (custom)
+                aircraft.gameObject.SetActive(false);
             var camera = CreateCamera();
             camera.gameObject.AddComponent<AudioListener>();
             var chase = camera.gameObject.AddComponent<ChaseCamera>();
@@ -130,9 +141,24 @@ namespace LowPolyAirCombat.Editor
             var session = new GameObject("Sessão de voo").AddComponent<FlightLabSession>();
             var hud = FlightHudBuilder.Create(aircraft, session, material);
             FlightLabAtmosphereBuilder.Create(camera, FlightHudBuilder.CreateAtmosphereStatus(hud, material), atmosphereRenderer);
-            var map = FlightHudBuilder.CreateMap(aircraft, valley ? "Serra Âmbar" : "Ilha da Bruma", chart, material);
-            session.Configure(aircraft, chase, hud, map, roster);
+            var map = FlightHudBuilder.CreateMap(aircraft, custom ? "MapPack" : valley ? "Serra Âmbar" : "Ilha da Bruma",
+                chart, material);
+            session.Configure(aircraft, chase, hud, map, roster, world);
             SaveScene(scene, path);
+        }
+
+        private static Material MapPackTerrainMaterial()
+        {
+            const string path = Local + "/MapPackTerrain.mat";
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material)
+                return material;
+            var shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
+            if (!shader)
+                throw new InvalidOperationException("Shader URP Terrain/Lit não encontrado para MapPacks.");
+            material = new Material(shader) { name = "MapPack Terrain/Lit" };
+            AssetDatabase.CreateAsset(material, path);
+            return material;
         }
 
         private static void CreateMenu(FlightAircraftOption[] roster, Material material, Texture2D coast, Texture2D valley)

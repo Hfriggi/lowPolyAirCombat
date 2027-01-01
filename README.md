@@ -12,6 +12,22 @@ Abra `Builds/FlightLab/FlightLab.exe` se a build já estiver presente. Mantenha
 todos os arquivos da pasta juntos. **Não é necessário abrir o Unity, a Steam
 ou o Tiny Combat Arena para rodar a build.**
 
+### Instalar MapPacks
+
+Copie a pasta inteira de um mapa de `mapGenerator/maps/` para `maps/` na
+raiz do repositório. Por exemplo:
+`maps/sinai-peninsula-2/20270101.205937.810046/Windows64/map.json`.
+Mantenha `credits.json` e `bundles/` na mesma pasta do manifesto. Não importe
+os arquivos em `Assets/`: o Editor e a build oficial usam a mesma pasta da
+raiz. Numa distribuição fora do repositório, use `maps/` ao lado do executável.
+
+No menu inicial, selecione a aeronave e o mapa. Clique em **Atualizar mapas**
+se já estiver no menu quando copiar um pacote. Quando houver mais de um ponto
+de partida, use as setas ao lado da pista e clique em **Voar**. Pacotes com
+manifestos, versões ou arquivos incompatíveis são indicados na lista; a
+integridade dos bundles é verificada ao carregá-los. Os mapas nativos
+permanecem disponíveis.
+
 **Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
 O F-15E usa a malha do Strike Eagle com o modelo de voo de referência **F-15 Eagle
 (beta)** do JSBSim ajustado para o jogo, não um modelo validado do Strike Eagle.

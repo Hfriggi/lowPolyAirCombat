@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using UnityEngine;
+
+namespace LowPolyAirCombat
+{
+    internal sealed class MapPack
+    {
+        internal const int GroundLayer = 8;
+        internal const int GroundMask = 1 << GroundLayer;
+        private const string Target = "Windows64";
+        private const string UrpVersion = "17.7.0";
+
+        [Serializable]
+        internal sealed class Manifest
+        {
+            public int schemaVersion, resolution;
+            public string mapId, displayName, mapVersion, credits;
+            public Region region;
+            public float verticalRangeM;
+            public Compatibility compatibility;
+            public Tile[] tiles;
+            public Airport[] airports;
+            public Bundle[] bundles;
+        }
+
+        [Serializable]
+        internal sealed class Region
+        {
+            public float gameSideM, gameTileSizeM;
+            public int tilesPerSide, tileCount;
+        }
+
+        [Serializable]
+        internal sealed class Compatibility
+        {
+            public string unity, urp, target;
+        }
+
+        [Serializable]
+        internal sealed class Tile
+        {
+            public string id, bundleId, assetName;
+            public int row, column;
+            public float x, y, z, sizeM;
+            internal Vector3 Position => new(x, y, z);
+        }
+
+        [Serializable]
+        internal sealed class Airport
+        {
+            public string id, code, displayName, runway, departureRunway, tileId, runwayTileId;
+            public float x, y, z, widthM, lengthM, heading, spawnX, spawnY, spawnZ;
+            internal Vector3 Spawn => new(spawnX, spawnY, spawnZ);
+            internal string Label => $"{(string.IsNullOrWhiteSpace(code) ? displayName : code)} · {runway}";
+        }
+
+        [Serializable]
+        internal sealed class Bundle
+        {
+            public string id, path, sha256;
+            public long byteSize;
+            public string[] dependencies;
+        }
+
+        internal string ManifestPath { get; }
+        internal Manifest Data { get; }
+        internal Dictionary<string, Bundle> Bundles { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, Tile> Tiles { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, int> BundleOrder { get; } = new(StringComparer.Ordinal);
+        internal string Key => Data.mapId + "/" + Data.mapVersion;
+        private string DirectoryPath => Path.GetDirectoryName(ManifestPath);
+
+        private MapPack(string path, Manifest data)
+        {
+            ManifestPath = path;
+            Data = data;
+        }
+
+        internal static string InstallationFolder()
+        {
+            string appFolder = Path.GetDirectoryName(Application.dataPath);
+            if (Application.isEditor)
+                return Path.Combine(appFolder, "maps");
+
+            var gameFolder = new DirectoryInfo(appFolder);
+            var builds = gameFolder.Parent;
+            var project = builds?.Parent;
+            if (gameFolder.Name.Equals("FlightLab", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(builds?.Name, "Builds", StringComparison.OrdinalIgnoreCase) && project != null &&
+                File.Exists(Path.Combine(project.FullName, "ProjectSettings", "ProjectVersion.txt")))
+                return Path.Combine(project.FullName, "maps");
+
+            return Path.Combine(appFolder, "maps");
+        }
+
+        internal static List<MapPack> Discover(List<string> errors)
+        {
+            string root = InstallationFolder();
+            var packs = new List<MapPack>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string path in FindManifests(root, errors))
+            {
+                string label = Path.GetRelativePath(root, Path.GetDirectoryName(path));
+                try
+                {
+                    RejectRedirect(path);
+                    var data = JsonUtility.FromJson<Manifest>(File.ReadAllText(path));
+                    if (!string.IsNullOrWhiteSpace(data?.displayName))
+                        label = data.displayName;
+                    var pack = Read(path, data);
+                    if (!keys.Add(pack.Key))
+                        throw new InvalidDataException("Há outra cópia desta versão instalada.");
+                    packs.Add(pack);
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                {
+                    errors.Add($"{label}: {error.Message}");
+                }
+            }
+            return packs.OrderBy(pack => pack.Data.displayName, StringComparer.CurrentCulture)
+                .ThenBy(pack => pack.Key, StringComparer.Ordinal).ToList();
+        }
+
+        private static IEnumerable<string> FindManifests(string root, List<string> errors)
+        {
+            if (!Directory.Exists(root))
+                yield break;
+            var pending = new Stack<string>();
+            pending.Push(root);
+            while (pending.Count > 0)
+            {
+                string directory = pending.Pop();
+                string manifest = Path.Combine(directory, "map.json");
+                bool found;
+                try
+                {
+                    RejectRedirect(directory);
+                    found = File.Exists(manifest);
+                    if (!found)
+                    {
+                        var children = Directory.GetDirectories(directory);
+                        Array.Sort(children, StringComparer.Ordinal);
+                        for (int i = children.Length - 1; i >= 0; i--)
+                            pending.Push(children[i]);
+                        if (Path.GetFileName(directory).Equals(Target, StringComparison.OrdinalIgnoreCase))
+                            errors.Add($"{Path.GetRelativePath(root, directory)}: map.json ausente.");
+                    }
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    errors.Add($"{Path.GetRelativePath(root, directory)}: {error.Message}");
+                    continue;
+                }
+                if (found)
+                    yield return manifest;
+            }
+        }
+
+        private static MapPack Read(string path, Manifest data)
+        {
+            var region = data?.region;
+            if (data == null || data.schemaVersion != 1 || string.IsNullOrWhiteSpace(data.displayName) ||
+                !Regex.IsMatch(data.mapId ?? "", "^[a-z0-9]+(-[a-z0-9]+)*$") ||
+                !Regex.IsMatch(data.mapVersion ?? "", @"^[0-9]+\.[0-9]+\.[0-9]+$") ||
+                region == null || region.tilesPerSide is < 1 or > 256 ||
+                !float.IsFinite(region.gameSideM) || !float.IsFinite(region.gameTileSizeM) ||
+                region.gameTileSizeM <= 0 || Mathf.Abs(region.gameSideM - region.gameTileSizeM * region.tilesPerSide) >= 0.1f ||
+                data.tiles == null || data.tiles.Length != region.tilesPerSide * region.tilesPerSide ||
+                data.tiles.Length != region.tileCount || data.resolution < 2 || !(data.verticalRangeM > 0) ||
+                data.bundles == null || data.airports == null)
+                throw new InvalidDataException("Manifesto MapPack v1 inválido.");
+            if (data.compatibility?.target != Target || data.compatibility.unity != Application.unityVersion ||
+                data.compatibility.urp != UrpVersion ||
+                Application.platform is not (RuntimePlatform.WindowsPlayer or RuntimePlatform.WindowsEditor))
+                throw new InvalidDataException($"Pacote incompatível: requer Windows64, Unity {Application.unityVersion} e URP {UrpVersion}.");
+            if (data.credits != "credits.json")
+                throw new InvalidDataException("Referência a credits.json inválida.");
+
+            var pack = new MapPack(path, data);
+            RejectRedirect(Path.Combine(pack.DirectoryPath, data.credits));
+            RejectRedirect(Path.Combine(pack.DirectoryPath, "bundles"));
+            foreach (var bundle in data.bundles)
+            {
+                if (bundle == null || !Regex.IsMatch(bundle.id ?? "", "^[a-z0-9_-]+$") ||
+                    bundle.path != $"bundles/{bundle.id}.bundle" || bundle.byteSize <= 0 ||
+                    !Regex.IsMatch(bundle.sha256 ?? "", "^[a-f0-9]{64}$") || bundle.dependencies == null ||
+                    !pack.Bundles.TryAdd(bundle.id, bundle))
+                    throw new InvalidDataException($"Registro de bundle inválido: {bundle?.id}.");
+                string file = pack.BundlePath(bundle);
+                RejectRedirect(file);
+                if (new FileInfo(file).Length != bundle.byteSize)
+                    throw new InvalidDataException($"Bundle incompleto: {bundle.path}.");
+            }
+            pack.ValidateDependencies();
+            for (int index = 0; index < data.tiles.Length; index++)
+            {
+                var tile = data.tiles[index];
+                int row = index / region.tilesPerSide;
+                int column = index % region.tilesPerSide;
+                float half = region.gameSideM / 2;
+                if (tile == null || tile.row != row || tile.column != column || tile.id != $"x{column:000}_z{row:000}" ||
+                    !(Mathf.Abs(tile.x - (column * region.gameTileSizeM - half)) < .1f &&
+                      Mathf.Abs(tile.z - (row * region.gameTileSizeM - half)) < .1f &&
+                      Mathf.Abs(tile.sizeM - region.gameTileSizeM) < .1f) || !float.IsFinite(tile.y) ||
+                    string.IsNullOrWhiteSpace(tile.assetName) || !pack.Bundles.ContainsKey(tile.bundleId ?? ""))
+                    throw new InvalidDataException($"Bloco inválido: {tile?.id ?? index.ToString()}.");
+                pack.Tiles.Add(tile.id, tile);
+            }
+            var airports = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var airport in data.airports)
+            {
+                if (airport == null || string.IsNullOrWhiteSpace(airport.id) || !airports.Add(airport.id) ||
+                    !pack.Tiles.TryGetValue(airport.tileId ?? "", out var tile) ||
+                    !pack.Tiles.ContainsKey(airport.runwayTileId ?? "") ||
+                    !(airport.heading >= 0f && airport.heading < 360f &&
+                      airport.widthM > 0f && airport.lengthM > 0f) ||
+                    !float.IsFinite(airport.widthM) || !float.IsFinite(airport.lengthM) ||
+                    !float.IsFinite(airport.x) || !float.IsFinite(airport.y) || !float.IsFinite(airport.z) ||
+                    !float.IsFinite(airport.spawnY) ||
+                    !(airport.spawnX >= tile.x - .1f && airport.spawnX <= tile.x + tile.sizeM + .1f &&
+                      airport.spawnZ >= tile.z - .1f && airport.spawnZ <= tile.z + tile.sizeM + .1f))
+                    throw new InvalidDataException($"Pista ou ponto de partida inválido: {airport?.code}.");
+            }
+            return pack;
+        }
+
+        private void ValidateDependencies()
+        {
+            var pending = new Dictionary<string, int>(StringComparer.Ordinal);
+            var dependents = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var bundle in Bundles.Values)
+            {
+                pending.Add(bundle.id, bundle.dependencies.Length);
+                foreach (string id in bundle.dependencies)
+                {
+                    if (!Bundles.ContainsKey(id ?? ""))
+                        throw new InvalidDataException($"Dependência ausente: {id} ({bundle.id}).");
+                    if (!dependents.TryGetValue(id, out var list))
+                        dependents.Add(id, list = new List<string>());
+                    list.Add(bundle.id);
+                }
+            }
+            var ready = new Queue<string>(pending.Where(pair => pair.Value == 0).Select(pair => pair.Key));
+            int visited = 0;
+            while (ready.TryDequeue(out string id))
+            {
+                BundleOrder.Add(id, visited++);
+                if (dependents.TryGetValue(id, out var list))
+                    foreach (string item in list)
+                        if (--pending[item] == 0)
+                            ready.Enqueue(item);
+            }
+            if (visited != pending.Count)
+                throw new InvalidDataException("Dependência cíclica entre bundles.");
+        }
+
+        private static void RejectRedirect(string path)
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException($"Atalho ou junção não aceito: {Path.GetFileName(path)}.");
+        }
+
+        internal string BundlePath(Bundle bundle) => Path.Combine(DirectoryPath, bundle.path);
+
+        internal void Verify(Bundle bundle)
+        {
+            string path = BundlePath(bundle);
+            RejectRedirect(Path.Combine(DirectoryPath, "bundles"));
+            RejectRedirect(path);
+            using var stream = File.OpenRead(path);
+            using var sha = SHA256.Create();
+            if (stream.Length != bundle.byteSize ||
+                !BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").Equals(bundle.sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"SHA-256 ou tamanho incorreto: {bundle.path}.");
+        }
+    }
+}

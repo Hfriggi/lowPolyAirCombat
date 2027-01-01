@@ -74,7 +74,7 @@ namespace LowPolyAirCombat.Editor
             Fill(overlay);
             overlay.GetComponent<Image>().raycastTarget = true;
             var card = Box(overlay, "Mapa de navegação", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(514f, 608f), Shell);
-            Label(Rect(card, "Região", new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(460f, 45f)),
+            var title = Label(Rect(card, "Região", new Vector2(0.5f, 1f), new Vector2(0f, -36f), new Vector2(460f, 45f)),
                 "Região", region, 29, Ink);
             var chart = Picture(card, "Carta", new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(455f, 455f), texture);
             Label(Rect(chart, "Norte", new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(32f, 26f)), "Norte", "N", 19, Ink);
@@ -82,10 +82,10 @@ namespace LowPolyAirCombat.Editor
             Label(marker, "Rumo da aeronave", "▲", 22, Amber).gameObject.AddComponent<Shadow>().effectDistance = new Vector2(1f, -1f);
             var status = Label(Rect(card, "Estado", new Vector2(0.46f, 0f), new Vector2(0f, 42f), new Vector2(420f, 25f)),
                 "Estado", "", 17, Ink);
-            Label(Rect(card, "Legenda", new Vector2(0.5f, 0f), new Vector2(0f, 19f), new Vector2(420f, 23f)),
+            var legend = Label(Rect(card, "Legenda", new Vector2(0.5f, 0f), new Vector2(0f, 19f), new Vector2(420f, 23f)),
                 "Legenda", "▲ Você     ━ Pista     M / Esc  Fechar", 15, Amber);
             var map = overlay.gameObject.AddComponent<FlightMapOverlay>();
-            map.Configure(plane, marker, status);
+            map.Configure(plane, marker, status, chart.GetComponent<RawImage>(), title, legend);
             overlay.gameObject.SetActive(false);
             UseMaterial(overlay, material);
             return map;
@@ -96,35 +96,112 @@ namespace LowPolyAirCombat.Editor
         {
             var root = CanvasRoot("Menu principal");
             var navigation = root.gameObject.AddComponent<FlightLabNavigation>();
-            var rail = Box(root, "Seleção de voo", new Vector2(0f, 0.5f), new Vector2(268f, 0f),
-                new Vector2(536f, 720f), new Color32(14, 25, 31, 248));
-            rail.anchorMin = Vector2.zero;
-            rail.anchorMax = Vector2.up;
-            rail.sizeDelta = new Vector2(536f, 0f);
-            rail.anchoredPosition = new Vector2(268f, 0f);
-            Box(rail, "Linha", new Vector2(0f, 1f), new Vector2(71f, -54f), new Vector2(50f, 3f), Amber);
-            MenuText(rail, "Nome", "FlightLab", 56, Ink, -112f, FontStyle.Bold);
-            MenuText(rail, "Aeronave", "Escolha a aeronave", 17, Ink, -184f);
+            var left = Box(root, "Sele??o de mapas", Vector2.zero, Vector2.zero, Vector2.zero,
+                new Color32(10, 22, 27, 255));
+            left.anchorMin = Vector2.zero;
+            left.anchorMax = new Vector2(0f, 1f);
+            left.pivot = new Vector2(0f, .5f);
+            left.sizeDelta = new Vector2(500f, 0f);
+            left.anchoredPosition = Vector2.zero;
+            MenuLabel(left, "FlightLab", 43, Ink, 38f, -39f, 360f, 58f, FontStyle.Bold);
+            MenuLabel(left, "Mapas", 24, Ink, 38f, -126f, 270f, 34f, FontStyle.Bold);
+            var refresh = MenuButton(left, "Atualizar mapas", 328f, -123f, 134f, 34f);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(refresh.onClick, navigation.RefreshMaps);
+
+            var viewport = Box(left, "Lista de mapas", Vector2.zero, Vector2.zero, Vector2.zero, Shell);
+            viewport.anchorMin = Vector2.zero;
+            viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = new Vector2(37f, 112f);
+            viewport.offsetMax = new Vector2(-37f, -164f);
+            viewport.GetComponent<Image>().raycastTarget = true;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 30f;
+            var list = Rect(viewport, "Mapas dispon?veis", Vector2.up, Vector2.zero, Vector2.zero);
+            list.anchorMax = Vector2.one;
+            list.pivot = new Vector2(.5f, 1f);
+            var layout = list.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = 5f;
+            layout.padding = new RectOffset(5, 5, 5, 5);
+            layout.childControlHeight = true;
+            layout.childControlWidth = true;
+            layout.childForceExpandHeight = false;
+            list.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll.content = list;
+
+            var template = Box(root, "Modelo de item do mapa", Vector2.zero, Vector2.zero, new Vector2(410f, 86f),
+                new Color32(32, 61, 63, 255));
+            template.gameObject.AddComponent<LayoutElement>().preferredHeight = 86f;
+            var row = Button(template);
+            Picture(template, "Carta", new Vector2(0f, .5f), new Vector2(43f, 0f), new Vector2(64f, 64f), null);
+            MenuLabel(template, "", 18, Ink, 87f, -7f, 307f, 45f, FontStyle.Bold);
+            MenuLabel(template, "", 13, Muted, 87f, -51f, 307f, 24f);
+            template.gameObject.SetActive(false);
+
+            var exit = MenuButton(left, "Sair", 38f, -642f, 86f, 38f);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(exit.onClick, navigation.Quit);
+            var status = MenuLabel(left, "", 14, Amber, 140f, -618f, 317f, 78f);
+            status.alignment = TextAnchor.MiddleLeft;
+
+            var right = Rect(root, "Hangar", new Vector2(1f, .5f), new Vector2(-390f, 0f), new Vector2(780f, 720f));
+            right.anchorMin = new Vector2(1f, 0f);
+            right.anchorMax = Vector2.one;
+            right.sizeDelta = new Vector2(780f, 0f);
+            right.anchoredPosition = new Vector2(-390f, 0f);
+            var top = Box(right, "Aeronaves", new Vector2(.5f, 1f), new Vector2(0f, -81f),
+                new Vector2(698f, 101f), new Color32(11, 23, 28, 241));
+            MenuLabel(top, "Aeronave", 17, Muted, 19f, -10f, 138f, 28f);
             var buttons = new Button[roster.Length];
+            float width = Mathf.Min(148f, (660f - Mathf.Max(0, roster.Length - 1) * 8f) / roster.Length);
             for (int i = 0; i < roster.Length; i++)
             {
                 var option = roster[i];
-                var tab = Box(rail, option.Label, new Vector2(0f, 1f), new Vector2(115f + i * 145f, -226f),
-                    new Vector2(138f, 44f), new Color32(43, 60, 61, 255));
-                Label(tab, "Aeronave", option.Label, 18, Ink);
-                var button = buttons[i] = Button(tab);
+                var button = buttons[i] = MenuButton(top, option.Label, 19f + i * (width + 8f), -45f, width, 40f);
                 UnityEditor.Events.UnityEventTools.AddStringPersistentListener(button.onClick, navigation.SelectAircraft, option.Id);
             }
-            navigation.Configure(roster, buttons, previewPoint);
-            MenuText(rail, "Mapa", "Escolha o mapa", 17, Ink, -293f);
-            RegionButton(rail, "Ilha da Bruma", "Pista costeira · colinas e mar", -363f, coast, navigation.FlyCoast);
-            RegionButton(rail, "Serra Âmbar", "Pista no vale · cristas rochosas", -474f, valley, navigation.FlyValley);
-            var exit = Button(Box(rail, "Sair", new Vector2(0f, 1f), new Vector2(101f, -567f), new Vector2(110f, 38f),
-                new Color32(39, 55, 58, 255)));
-            Label(exit.GetComponent<RectTransform>(), "Rótulo", "Sair", 17, Ink);
-            UnityEditor.Events.UnityEventTools.AddPersistentListener(exit.onClick, navigation.Quit);
+            var strip = Box(right, "Partida", new Vector2(.5f, 0f), new Vector2(0f, 109f),
+                new Vector2(698f, 153f), new Color32(11, 23, 28, 248));
+            var region = MenuLabel(strip, "", 26, Ink, 20f, -10f, 461f, 54f, FontStyle.Bold);
+            var aircraft = MenuLabel(strip, "", 16, Mint, 535f, -17f, 140f, 34f);
+            aircraft.alignment = TextAnchor.MiddleCenter;
+            var departure = MenuLabel(strip, "", 16, Muted, 20f, -65f, 393f, 66f);
+            var previous = MenuButton(strip, "?", 416f, -78f, 39f, 42f);
+            var next = MenuButton(strip, "?", 464f, -78f, 39f, 42f);
+            var launch = MenuButton(strip, "Voar", 535f, -73f, 138f, 50f, true);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(previous.onClick, navigation.PreviousAirport);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(next.onClick, navigation.NextAirport);
+            UnityEditor.Events.UnityEventTools.AddPersistentListener(launch.onClick, navigation.Launch);
+            navigation.Configure(roster, buttons, previewPoint, scroll, list, row, launch, previous, next,
+                aircraft, region, departure, status, coast, valley, null);
             AddEvents().firstSelectedGameObject = buttons[0].gameObject;
             UseMaterial(root, material);
+        }
+
+        private static Text MenuLabel(RectTransform parent, string value, int size, Color color, float x, float y,
+            float width, float height, FontStyle style = FontStyle.Normal)
+        {
+            var rect = Rect(parent, value, Vector2.up, new Vector2(x, y), new Vector2(width, height));
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(x, y);
+            var label = Label(rect, "Texto", value, size, color);
+            label.alignment = TextAnchor.MiddleLeft;
+            label.fontStyle = style;
+            label.supportRichText = false;
+            return label;
+        }
+
+        private static Button MenuButton(RectTransform parent, string title, float x, float y, float width, float height,
+            bool primary = false)
+        {
+            var rect = Box(parent, title, Vector2.up, new Vector2(x, y), new Vector2(width, height),
+                primary ? new Color32(151, 221, 194, 255) : new Color32(39, 65, 68, 255));
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(x, y);
+            Label(rect, "Texto", title, 16, primary ? new Color32(12, 37, 33, 255) : Ink);
+            return Button(rect);
         }
 
         internal static Text CreateAtmosphereStatus(FlightHud hud, Material material)
@@ -134,35 +211,6 @@ namespace LowPolyAirCombat.Editor
             var label = Label(panel, "Modo", "", 15, Amber);
             UseMaterial(panel, material);
             return label;
-        }
-
-        private static void MenuText(RectTransform rail, string name, string value, int size, Color color, float y,
-            FontStyle style = FontStyle.Normal)
-        {
-            var label = Label(Rect(rail, name, new Vector2(0f, 1f), new Vector2(251f, y), new Vector2(410f, size + 15f)),
-                name, value, size, color);
-            label.alignment = TextAnchor.MiddleLeft;
-            label.fontStyle = style;
-        }
-
-        private static Button RegionButton(RectTransform rail, string name, string description, float y, Texture2D texture,
-            UnityEngine.Events.UnityAction action)
-        {
-            var tile = Box(rail, name, new Vector2(0f, 1f), new Vector2(267f, y), new Vector2(442f, 100f),
-                new Color32(34, 51, 55, 255));
-            var button = Button(tile);
-            Picture(tile, "Relevo", new Vector2(0f, 0.5f), new Vector2(52f, 0f), new Vector2(80f, 80f), texture);
-            var title = Label(Rect(tile, "Título", new Vector2(0f, 0.5f), new Vector2(247f, 16f), new Vector2(285f, 34f)),
-                "Título", name, 25, Ink);
-            title.alignment = TextAnchor.MiddleLeft;
-            title.fontStyle = FontStyle.Bold;
-            var sub = Label(Rect(tile, "Descrição", new Vector2(0f, 0.5f), new Vector2(247f, -17f), new Vector2(285f, 28f)),
-                "Descrição", description, 16, Muted);
-            sub.alignment = TextAnchor.MiddleLeft;
-            Label(Rect(tile, "Indicação", new Vector2(1f, 0.5f), new Vector2(-26f, 1f), new Vector2(32f, 32f)),
-                "Indicação", "›", 36, Amber);
-            UnityEditor.Events.UnityEventTools.AddPersistentListener(button.onClick, action);
-            return button;
         }
 
         private static RectTransform CanvasRoot(string name)

@@ -201,13 +201,16 @@ namespace LowPolyAirCombat.Editor
             var menu = UnityEngine.Object.FindFirstObjectByType<FlightLabNavigation>();
             if (!menu)
                 throw new InvalidOperationException("Não há navegação de menu na cena inicial.");
-            var buttons = menu.GetComponentsInChildren<Button>();
-            var roster = new SerializedObject(menu).FindProperty("roster");
-            if (roster.arraySize < 1 || buttons.Length != 3 + roster.arraySize ||
-                buttons.Any(button => button.onClick.GetPersistentEventCount() != 1) ||
-                menu.GetComponentsInChildren<RawImage>().Count(picture => picture.texture) != 2)
-                throw new InvalidOperationException("O menu não tem o seletor de aeronaves, os dois mapas e a saída.");
-            Debug.Log($"FLIGHTLAB CHECK: menu com {roster.arraySize} aeronaves, dois destinos e saída.");
+            var fields = new SerializedObject(menu);
+            var roster = fields.FindProperty("roster");
+            var buttons = new[] { "Atualizar mapas", "Voar", "Sair" };
+            if (roster.arraySize < 1 || !fields.FindProperty("listScroll").objectReferenceValue ||
+                !fields.FindProperty("mapRow").objectReferenceValue ||
+                !fields.FindProperty("coastChart").objectReferenceValue || !fields.FindProperty("valleyChart").objectReferenceValue ||
+                !buttons.All(label => menu.GetComponentsInChildren<Button>().Any(button =>
+                    button.name == label && button.onClick.GetPersistentEventCount() == 1)))
+                throw new InvalidOperationException("O menu não tem seleção de aeronaves e descoberta de mapas.");
+            Debug.Log($"FLIGHTLAB CHECK: menu com {roster.arraySize} aeronaves e seletor de mapas.");
         }
 
         private static void ValidateVisuals()

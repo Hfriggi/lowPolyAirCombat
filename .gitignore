@@ -1,4 +1,6 @@
 /docs/
+/maps/*
+!/maps/.gitkeep
 
 # Unity working data and local outputs
 /[Ll]ibrary/

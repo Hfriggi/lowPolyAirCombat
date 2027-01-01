@@ -11,38 +11,89 @@ namespace LowPolyAirCombat
         [SerializeField] private FlightHud hud;
         [SerializeField] private FlightMapOverlay map;
         [SerializeField] private FlightAircraftOption[] roster;
+        [SerializeField] private MapPackWorld mapPackWorld;
+        private string packName;
+        private bool mapFailed;
 
         private enum Overlay { None, Pause, Map }
         private Overlay overlay;
 
         public void Configure(FlightAircraft plane, ChaseCamera chase, FlightHud instruments, FlightMapOverlay navigation,
-            FlightAircraftOption[] options)
+            FlightAircraftOption[] options, MapPackWorld world = null)
         {
             aircraft = plane;
             chaseCamera = chase;
             hud = instruments;
             map = navigation;
             roster = options;
+            mapPackWorld = world;
         }
 
         private void Awake()
         {
             var selected = System.Array.Find(roster, option => option.Id == FlightLabNavigation.SelectedAircraft);
-            if (selected is null || !selected.Prefab)
+            if (!mapPackWorld)
+            {
+                if (selected?.Prefab)
+                    Spawn(selected, new Pose(aircraft.transform.position, aircraft.transform.rotation));
                 return;
+            }
 
+            var (pack, airport) = FlightLabNavigation.TakeMapPackFlight();
+            packName = pack?.Data.displayName ?? "MapPack";
+            try
+            {
+                if (pack == null)
+                    throw new System.InvalidOperationException("Selecione um mapa no menu.");
+                var pose = mapPackWorld.Prepare(pack, airport, OnMapFailure);
+                map.UseMapPack(pack, airport);
+                Spawn(selected, pose);
+                mapPackWorld.Track(aircraft.transform);
+            }
+            catch (System.Exception error)
+            {
+                OnMapFailure(error);
+                chaseCamera.enabled = false;
+                hud.enabled = false;
+            }
+        }
+
+        private void Spawn(FlightAircraftOption selected, Pose pose)
+        {
             var defaultAircraft = aircraft;
-            defaultAircraft.gameObject.SetActive(false);
-            aircraft = Instantiate(selected.Prefab, defaultAircraft.transform.position, defaultAircraft.transform.rotation);
-            aircraft.name = selected.Label + " · Aeronave";
+            if (selected?.Prefab)
+            {
+                defaultAircraft.gameObject.SetActive(false);
+                aircraft = Instantiate(selected.Prefab, pose.position, pose.rotation);
+                aircraft.name = selected.Label + " · Aeronave";
+                Destroy(defaultAircraft.gameObject);
+            }
+            else
+            {
+                aircraft.transform.SetPositionAndRotation(pose.position, pose.rotation);
+                aircraft.gameObject.SetActive(true);
+            }
             chaseCamera.Track(aircraft.transform);
             hud.Track(aircraft);
             map.Track(aircraft);
-            Destroy(defaultAircraft.gameObject);
+        }
+
+        private void OnMapFailure(System.Exception error)
+        {
+            string message = $"{packName}: {error.Message}";
+            Debug.LogWarning(message);
+            FlightLabNavigation.ReportMapFailure(message);
+            mapFailed = true;
+            aircraft.enabled = false;
         }
 
         private void Update()
         {
+            if (mapFailed)
+            {
+                ReturnToMenu();
+                return;
+            }
             var keyboard = Keyboard.current;
             var pad = Gamepad.current;
             if (keyboard?.escapeKey.wasPressedThisFrame == true || pad?.startButton.wasPressedThisFrame == true)
@@ -119,6 +170,15 @@ namespace LowPolyAirCombat
 
         public void Restart()
         {
+            if (mapPackWorld)
+            {
+                try { mapPackWorld.ReloadDeparture(); }
+                catch (System.Exception error)
+                {
+                    OnMapFailure(error);
+                    return;
+                }
+            }
             SetPaused(false);
             aircraft.ResetToRunway();
             chaseCamera.Snap();
