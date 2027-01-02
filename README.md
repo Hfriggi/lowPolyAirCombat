@@ -25,8 +25,9 @@ No menu inicial, selecione a aeronave e o mapa. Clique em **Atualizar mapas**
 se já estiver no menu quando copiar um pacote. Quando houver mais de um ponto
 de partida, use as setas ao lado da pista e clique em **Voar**. Pacotes com
 manifestos, versões ou arquivos incompatíveis são indicados na lista; a
-integridade dos bundles é verificada ao carregá-los. Os mapas nativos
-permanecem disponíveis.
+integridade dos bundles é verificada ao carregá-los. Se houver várias versões
+compatíveis e completas do mesmo mapa, o menu mostra somente a mais recente.
+As versões anteriores ficam no disco, e os mapas nativos continuam disponíveis.
 
 **Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
 O F-15E usa a malha do Strike Eagle com o modelo de voo de referência **F-15 Eagle
@@ -139,6 +140,32 @@ toque na pista têm efeitos sonoros originais. Não há música.
 Para atualizar a build, feche o jogo e use **FlightLab → Gerar build Windows**
 no Editor. O comando atualiza sempre `Builds/FlightLab/FlightLab.exe`, sem
 criar uma pasta por versão. Builds de diagnóstico ficam fora de `Builds/`.
+
+### Gerar uma release
+
+Com o Unity e as aeronaves preparados, feche o jogo e o Editor. Na raiz do
+repositório, passe o nome da versão ao script:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\New-FlightLabRelease.ps1 -Version v0.1.0-alpha.1
+```
+
+O script gera a build oficial e cria um ZIP jogável em `docs/releases/`, com
+os MapPacks Windows64 instalados em `maps/` ao lado do executável. As versões
+já instaladas são preservadas no ZIP; o jogo mostra a mais recente de cada
+mapa. Para jogar, basta extrair tudo e abrir `FlightLab.exe`.
+
+Por padrão, o script anexa o ZIP a um **rascunho de pré-release** em
+**Hfriggi/lowPolyAirCombat**. Esse modo exige a conta **Hfriggi** no GitHub CLI
+(`gh auth login --hostname github.com`) e o código da build commitado e enviado
+ao `origin` oficial. O script verifica a conta pela API do GitHub, não pelo
+nome do autor dos commits, e não armazena credenciais.
+
+Use `-Publish` para publicar a pré-release diretamente, ou `-LocalOnly`
+para só gerar o ZIP sem acessar o GitHub. Quem apenas clona o repositório
+não ganha permissão para publicar nele; mantenha o acesso de escrita do
+repositório oficial limitado às contas que podem publicar. Se o Unity estiver
+fora da instalação padrão do Hub, passe `-UnityPath`.
 
 ## Preparar o JSBSim em um clone novo
 

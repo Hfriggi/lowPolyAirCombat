@@ -101,7 +101,7 @@ namespace LowPolyAirCombat
         internal static List<MapPack> Discover(List<string> errors)
         {
             string root = InstallationFolder();
-            var packs = new List<MapPack>();
+            var latest = new Dictionary<string, MapPack>(StringComparer.Ordinal);
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (string path in FindManifests(root, errors))
             {
@@ -115,15 +115,36 @@ namespace LowPolyAirCombat
                     var pack = Read(path, data);
                     if (!keys.Add(pack.Key))
                         throw new InvalidDataException("Há outra cópia desta versão instalada.");
-                    packs.Add(pack);
+                    if (!latest.TryGetValue(data.mapId, out var previous) ||
+                        CompareVersions(data.mapVersion, previous.Data.mapVersion) > 0)
+                        latest[data.mapId] = pack;
                 }
                 catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
                 {
                     errors.Add($"{label}: {error.Message}");
                 }
             }
-            return packs.OrderBy(pack => pack.Data.displayName, StringComparer.CurrentCulture)
-                .ThenBy(pack => pack.Key, StringComparer.Ordinal).ToList();
+            return latest.Values.OrderBy(pack => pack.Data.displayName, StringComparer.CurrentCulture)
+                .ThenBy(pack => pack.Data.mapId, StringComparer.Ordinal).ToList();
+        }
+
+        private static int CompareVersions(string left, string right)
+        {
+            var leftParts = left.Split('.');
+            var rightParts = right.Split('.');
+            for (int i = 0; i < leftParts.Length; i++)
+            {
+                // Compare numeric components without assuming a fixed digit count or integer range.
+                string a = leftParts[i].TrimStart('0');
+                string b = rightParts[i].TrimStart('0');
+                int order = a.Length.CompareTo(b.Length);
+                if (order != 0)
+                    return order;
+                order = string.CompareOrdinal(a, b);
+                if (order != 0)
+                    return order;
+            }
+            return 0;
         }
 
         private static IEnumerable<string> FindManifests(string root, List<string> errors)

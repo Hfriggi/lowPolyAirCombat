@@ -131,9 +131,8 @@ namespace LowPolyAirCombat
             AddMap("Serra Âmbar", "Pista no vale", valleyChart);
             foreach (var pack in packs)
                 AddMap(pack.Data.displayName, $"MapPack  ·  {pack.Data.region.gameSideM / 1000f:0.##} km de lado", packIcon);
-            int target = selectedMap == Coast ? 0 : selectedMap == Valley ? 1 : packs.FindIndex(pack => pack.Key == selectedMap) + 2;
-            if (target == 1 && selectedMap != Valley)
-                target = 0;
+            int customIndex = packs.FindIndex(pack => pack.Data.mapId == selectedMap);
+            int target = selectedMap == Valley ? 1 : customIndex >= 0 ? customIndex + 2 : 0;
             SelectMap(target);
             foreach (string error in errors)
                 AddRow(error, "Pacote indisponível", null, null);
@@ -170,7 +169,7 @@ namespace LowPolyAirCombat
 
         private void SelectMap(int index)
         {
-            string key = index == 0 ? Coast : index == 1 ? Valley : packs[index - 2].Key;
+            string key = index == 0 ? Coast : index == 1 ? Valley : packs[index - 2].Data.mapId;
             if (selectedMap != key)
                 selectedAirport = null;
             selectedMap = key;
