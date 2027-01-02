@@ -55,6 +55,30 @@ def stage_f15_profile(source, destination):
     for duration in elevator.findall("setting/time"):
         duration.text = str(float(duration.text) * 0.70)
 
+    # Keep the F-15's stock ground drag, but make small in-flight sideslip
+    # (including during a roll) cheap. Soften moderate-alpha drag without
+    # removing the high-alpha penalty or changing the lift tables.
+    sideslip_scale = (
+        ("aero/coefficient/CDbeta",), "aero/mag-beta-rad",
+        "0 0.06\n0.03 0.12\n0.08 0.30\n0.17 0.60\n0.35 0.88\n0.65 1"
+    )
+    turn_scale = (
+        ("aero/coefficient/CDalpha", "aero/coefficient/CDi"), "aero/alpha-rad",
+        "-0.44 1\n-0.26 0.65\n-0.14 0.60\n-0.04 1\n"
+        "0.04 1\n0.14 0.60\n0.26 0.65\n0.44 1"
+    )
+    for coefficients, variable, factors in (sideslip_scale, turn_scale):
+        for coefficient in coefficients:
+            term = drag.find(f"./function[@name='{coefficient}']/product")
+            if term is None:
+                raise ValueError(f"Unexpected upstream F-15 drag model: {coefficient}")
+            scale = ET.SubElement(term, "ifthen")
+            ET.SubElement(scale, "property").text = "gear/wow"
+            ET.SubElement(scale, "value").text = "1"
+            table = ET.SubElement(scale, "table")
+            ET.SubElement(table, "independentVar").text = variable
+            ET.SubElement(table, "tableData").text = "\n" + factors + "\n"
+
     effect = ET.SubElement(drag, "function", name="aero/force/flightlab-speedbrake")
     ET.SubElement(effect, "description").text = "FlightLab gameplay speedbrake drag"
     product = ET.SubElement(effect, "product")
