@@ -8,9 +8,13 @@ namespace LowPolyAirCombat
 {
     public sealed class MapPackWorld : MonoBehaviour
     {
+        private const string SuperSimpleTerrainShader = "MapGenerator/Super Simple Terrain";
+        private const string SuperSimpleTerrainAddShader = "Hidden/MapGenerator/Super Simple Terrain (Add Pass)";
+
         private sealed class LoadedBundle
         {
             internal AssetBundle Asset;
+            internal Shader TerrainShader;
             internal int Users;
         }
 
@@ -39,7 +43,8 @@ namespace LowPolyAirCombat
             pack = selection;
             airport = departure;
             reportFailure = onFailure;
-            CheckMaterial(terrainShaderReference, "shader de terreno do jogo");
+            if (!pack.UsesSuperSimpleTerrain)
+                CheckMaterial(terrainShaderReference, "referência URP Terrain/Lit do jogo");
             ReloadDeparture();
             if (airport == null)
                 return FindGroundStart();
@@ -156,7 +161,11 @@ namespace LowPolyAirCombat
                     Mathf.Abs(terrain.terrainData.size.z - tile.sizeM) >= .1f ||
                     terrain.terrainData.heightmapResolution != pack.Data.resolution)
                     throw new InvalidDataException($"Terreno ou colisor inválido no bloco {tile.id}.");
-                CheckMaterial(terrain.materialTemplate, tile.id);
+                var shader = CheckMaterial(terrain.materialTemplate, $"terreno {tile.id}");
+                if (pack.UsesSuperSimpleTerrain &&
+                    (shader != bundles[pack.TerrainShaderBundleId].TerrainShader || !terrain.drawInstanced))
+                    throw new InvalidDataException($"Material de terreno inválido em {tile.id}: " +
+                        $"esperado {SuperSimpleTerrainShader} do bundle compartilhado, com Terrain instancing.");
                 foreach (var mesh in prefab.GetComponentsInChildren<MeshRenderer>(true))
                     foreach (var material in mesh.sharedMaterials)
                         CheckMaterial(material, $"{tile.id}/{mesh.name}");
@@ -183,11 +192,32 @@ namespace LowPolyAirCombat
             }
         }
 
-        private static void CheckMaterial(Material material, string block)
+        private static Shader CheckMaterial(Material material, string context)
         {
-            if (!material || !material.shader || material.shader.name == "Hidden/InternalErrorShader" ||
-                (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null && !material.shader.isSupported))
-                throw new InvalidDataException($"Material incompatível: {block}.");
+            if (!material)
+                throw new InvalidDataException($"Material ausente ou inválido: {context}. Verifique as dependências do bundle.");
+            var shader = material.shader;
+            CheckShader(shader, $"material {material.name} ({context})");
+            return shader;
+        }
+
+        private static void CheckShader(Shader shader, string context)
+        {
+            if (!shader || shader.name == "Hidden/InternalErrorShader")
+                throw new InvalidDataException($"Shader ausente: {context}. Verifique o bundle compartilhado.");
+            if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null && !shader.isSupported)
+                throw new InvalidDataException($"Shader não suportado: {shader.name} ({context}, {SystemInfo.graphicsDeviceType}).");
+        }
+
+        private static Shader LoadTerrainShader(AssetBundle bundle, string id)
+        {
+            var shader = bundle.LoadAsset<Shader>("supersimpleterrain");
+            var addPass = bundle.LoadAsset<Shader>("supersimpleterrainadd");
+            CheckShader(shader, $"{SuperSimpleTerrainShader} em {id}");
+            CheckShader(addPass, $"{SuperSimpleTerrainAddShader} em {id}");
+            if (shader.name != SuperSimpleTerrainShader || addPass.name != SuperSimpleTerrainAddShader)
+                throw new InvalidDataException($"Shader inesperado no bundle {id}: {shader.name} / {addPass.name}.");
+            return shader;
         }
 
         private string[] DependencyOrder(string id)
@@ -211,7 +241,16 @@ namespace LowPolyAirCombat
                 var asset = AssetBundle.LoadFromFile(pack.BundlePath(bundle));
                 if (!asset)
                     throw new InvalidDataException($"Unity não conseguiu abrir {bundle.path}.");
-                bundles.Add(id, loaded = new LoadedBundle { Asset = asset });
+                try
+                {
+                    var shader = id == pack.TerrainShaderBundleId ? LoadTerrainShader(asset, id) : null;
+                    bundles.Add(id, loaded = new LoadedBundle { Asset = asset, TerrainShader = shader });
+                }
+                catch
+                {
+                    asset.Unload(true);
+                    throw;
+                }
             }
             loaded.Users++;
         }
@@ -267,8 +306,10 @@ namespace LowPolyAirCombat
 
         private void OnDestroy()
         {
-            foreach (var bundle in bundles.Values)
-                bundle.Asset.Unload(true);
+            // At application shutdown Unity may have already destroyed the native bundle.
+            foreach (var entry in bundles.OrderByDescending(pair => pack.BundleOrder[pair.Key]))
+                if (entry.Value.Asset)
+                    entry.Value.Asset.Unload(true);
             bundles.Clear();
             activeTiles.Clear();
         }

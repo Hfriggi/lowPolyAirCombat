@@ -29,6 +29,16 @@ integridade dos bundles é verificada ao carregá-los. Se houver várias versõe
 compatíveis e completas do mesmo mapa, o menu mostra somente a mais recente.
 As versões anteriores ficam no disco, e os mapas nativos continuam disponíveis.
 
+São aceitos MapPacks v1 de **Windows64, Unity 6000.7.1f1 e URP 17.7.0**,
+tanto com Terrain/Lit (inclusive pacotes antigos sem metadados de shader)
+quanto com `super-simple-terrain` na revisão `1.0.0` do MapGenerator.
+O shader adaptado e seu passe adicional vêm no bundle compartilhado, junto
+com os recursos do terreno. O jogo preserva o material, a cor regional e o
+instancing exportados. Não é necessário instalar o MapGenerator, importar
+shaders ou baixar texturas. Se faltar um shader ou uma dependência, instale
+novamente o pacote completo; o jogo informa o erro em vez de trocar o
+material do terreno.
+
 **Ilha da Bruma** e **Serra Âmbar** usam a física do JSBSim oficial 1.3.3.
 O F-15E usa a malha do Strike Eagle com o modelo de voo de referência **F-15 Eagle
 (beta)** do JSBSim ajustado para o jogo, não um modelo validado do Strike Eagle.

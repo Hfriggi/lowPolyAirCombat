@@ -14,12 +14,17 @@ namespace LowPolyAirCombat
         internal const int GroundMask = 1 << GroundLayer;
         private const string Target = "Windows64";
         private const string UrpVersion = "17.7.0";
+        internal const string UrpTerrainMode = "urp-terrain-lit";
+        internal const string SuperSimpleTerrainMode = "super-simple-terrain";
+        internal const string SuperSimpleTerrainVersion = "1.0.0";
 
         [Serializable]
         internal sealed class Manifest
         {
             public int schemaVersion, resolution;
             public string mapId, displayName, mapVersion, credits;
+            public bool regionalTerrainColor;
+            public string terrainShader, terrainShaderVersion;
             public Region region;
             public float verticalRangeM;
             public Compatibility compatibility;
@@ -73,6 +78,8 @@ namespace LowPolyAirCombat
         internal Dictionary<string, Tile> Tiles { get; } = new(StringComparer.Ordinal);
         internal Dictionary<string, int> BundleOrder { get; } = new(StringComparer.Ordinal);
         internal string Key => Data.mapId + "/" + Data.mapVersion;
+        internal bool UsesSuperSimpleTerrain => Data.terrainShader == SuperSimpleTerrainMode;
+        internal string TerrainShaderBundleId { get; private set; }
         private string DirectoryPath => Path.GetDirectoryName(ManifestPath);
 
         private MapPack(string path, Manifest data)
@@ -203,6 +210,7 @@ namespace LowPolyAirCombat
                 throw new InvalidDataException("Referência a credits.json inválida.");
 
             var pack = new MapPack(path, data);
+            pack.ValidateTerrainMode();
             RejectRedirect(Path.Combine(pack.DirectoryPath, data.credits));
             RejectRedirect(Path.Combine(pack.DirectoryPath, "bundles"));
             foreach (var bundle in data.bundles)
@@ -213,6 +221,8 @@ namespace LowPolyAirCombat
                     !pack.Bundles.TryAdd(bundle.id, bundle))
                     throw new InvalidDataException($"Registro de bundle inválido: {bundle?.id}.");
                 string file = pack.BundlePath(bundle);
+                if (!File.Exists(file))
+                    throw new InvalidDataException($"Arquivo de bundle ausente: {bundle.path}.");
                 RejectRedirect(file);
                 if (new FileInfo(file).Length != bundle.byteSize)
                     throw new InvalidDataException($"Bundle incompleto: {bundle.path}.");
@@ -232,6 +242,8 @@ namespace LowPolyAirCombat
                     throw new InvalidDataException($"Bloco inválido: {tile?.id ?? index.ToString()}.");
                 pack.Tiles.Add(tile.id, tile);
             }
+            if (pack.UsesSuperSimpleTerrain)
+                pack.ValidateTerrainShaderDependency();
             var airports = new HashSet<string>(StringComparer.Ordinal);
             foreach (var airport in data.airports)
             {
@@ -248,6 +260,35 @@ namespace LowPolyAirCombat
                     throw new InvalidDataException($"Pista ou ponto de partida inválido: {airport?.code}.");
             }
             return pack;
+        }
+
+        private void ValidateTerrainMode()
+        {
+            if (string.IsNullOrEmpty(Data.terrainShader) || Data.terrainShader == UrpTerrainMode)
+                return;
+            if (!UsesSuperSimpleTerrain)
+                throw new InvalidDataException($"Modo de shader de terreno incompatível: {Data.terrainShader}.");
+            if (Data.terrainShaderVersion != SuperSimpleTerrainVersion)
+                throw new InvalidDataException($"Versão incompatível de {SuperSimpleTerrainMode}: " +
+                    $"{Data.terrainShaderVersion ?? "(ausente)"}; esperada {SuperSimpleTerrainVersion}.");
+            if (!Data.regionalTerrainColor)
+                throw new InvalidDataException($"{SuperSimpleTerrainMode} exige regionalTerrainColor no manifesto.");
+        }
+
+        private void ValidateTerrainShaderDependency()
+        {
+            // The v1 exporter places both shader passes in the single _shared bundle.
+            var shared = Bundles.Keys.Where(id => id.EndsWith("_shared", StringComparison.Ordinal)).ToArray();
+            if (shared.Length != 1)
+                throw new InvalidDataException($"Dependência ausente ou ambígua: bundle _shared de {SuperSimpleTerrainMode}.");
+            TerrainShaderBundleId = shared[0];
+            var reachable = new HashSet<string>(StringComparer.Ordinal) { TerrainShaderBundleId };
+            foreach (var id in BundleOrder.OrderBy(pair => pair.Value).Select(pair => pair.Key))
+                if (Bundles[id].dependencies.Any(reachable.Contains))
+                    reachable.Add(id);
+            foreach (var tile in Data.tiles)
+                if (!reachable.Contains(tile.bundleId))
+                    throw new InvalidDataException($"Dependência ausente no bloco {tile.id}: {TerrainShaderBundleId}.");
         }
 
         private void ValidateDependencies()
