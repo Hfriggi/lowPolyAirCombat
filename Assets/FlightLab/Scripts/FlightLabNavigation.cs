@@ -47,6 +47,7 @@ namespace LowPolyAirCombat
         [SerializeField] private Texture2D coastChart, valleyChart, packIcon;
         private readonly List<Button> rows = new();
         private readonly List<MapPack> packs = new();
+        private readonly List<Texture2D> mapThumbnails = new();
         private GameObject preview;
         private int mapIndex, airportIndex;
         private static string selectedMap = Coast;
@@ -124,13 +125,21 @@ namespace LowPolyAirCombat
                 Destroy(row.gameObject);
             }
             rows.Clear();
+            ReleaseMapThumbnails();
             packs.Clear();
             var errors = new List<string>();
             packs.AddRange(MapPack.Discover(errors));
             AddMap("Ilha da Bruma", "Pista costeira", coastChart);
             AddMap("Serra Âmbar", "Pista no vale", valleyChart);
+            var fallbackIcon = packIcon ? packIcon : Texture2D.grayTexture;
             foreach (var pack in packs)
-                AddMap(pack.Data.displayName, $"MapPack  ·  {pack.Data.region.gameSideM / 1000f:0.##} km de lado", packIcon);
+            {
+                var thumbnail = pack.LoadThumbnail();
+                if (thumbnail)
+                    mapThumbnails.Add(thumbnail);
+                AddMap(pack.Data.displayName, $"MapPack  ·  {pack.Data.region.gameSideM / 1000f:0.##} km de lado",
+                    thumbnail ? thumbnail : fallbackIcon);
+            }
             int customIndex = packs.FindIndex(pack => pack.Data.mapId == selectedMap);
             int target = selectedMap == Valley ? 1 : customIndex >= 0 ? customIndex + 2 : 0;
             SelectMap(target);
@@ -142,6 +151,15 @@ namespace LowPolyAirCombat
             listScroll.verticalNormalizedPosition = rows.Count > 1 ? 1f - (float)target / (rows.Count - 1) : 1f;
             if (focusInList)
                 current.SetSelectedGameObject(rows[target].gameObject);
+        }
+
+        private void OnDestroy() => ReleaseMapThumbnails();
+
+        private void ReleaseMapThumbnails()
+        {
+            foreach (var texture in mapThumbnails)
+                Destroy(texture);
+            mapThumbnails.Clear();
         }
 
         private void AddMap(string label, string description, Texture2D icon)

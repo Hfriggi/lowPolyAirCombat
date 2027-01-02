@@ -29,6 +29,10 @@ integridade dos bundles é verificada ao carregá-los. Se houver várias versõe
 compatíveis e completas do mesmo mapa, o menu mostra somente a mais recente.
 As versões anteriores ficam no disco, e os mapas nativos continuam disponíveis.
 
+Se a versão encontrada tiver um `thumbnail.png` de 256 × 256 ao lado do
+`map.json`, o menu mostra a imagem no cartão. Pacotes antigos ou com uma
+imagem inválida continuam disponíveis e usam a miniatura genérica.
+
 São aceitos MapPacks v1 de **Windows64, Unity 6000.7.1f1 e URP 17.7.0**,
 tanto com Terrain/Lit (inclusive pacotes antigos sem metadados de shader)
 quanto com `super-simple-terrain` na revisão `1.0.0` do MapGenerator.

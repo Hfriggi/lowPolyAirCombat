@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -81,11 +82,61 @@ namespace LowPolyAirCombat
         internal bool UsesSuperSimpleTerrain => Data.terrainShader == SuperSimpleTerrainMode;
         internal string TerrainShaderBundleId { get; private set; }
         private string DirectoryPath => Path.GetDirectoryName(ManifestPath);
+        private static readonly byte[] ThumbnailHeader =
+        {
+            137, 80, 78, 71, 13, 10, 26, 10, // PNG signature
+            0, 0, 0, 13, 73, 72, 68, 82     // IHDR chunk
+        };
 
         private MapPack(string path, Manifest data)
         {
             ManifestPath = path;
             Data = data;
+        }
+
+        internal Texture2D LoadThumbnail()
+        {
+            const int size = 256, maxBytes = 512 * 1024;
+            string path = Path.Combine(DirectoryPath, "thumbnail.png");
+            if (!File.Exists(path))
+                return null;
+
+            Texture2D texture = null;
+            try
+            {
+                RejectRedirect(path);
+                using var stream = File.OpenRead(path);
+                if (stream.Length is < 33 or > maxBytes)
+                    return null;
+                using var reader = new BinaryReader(stream);
+                byte[] png = reader.ReadBytes((int)stream.Length);
+                // Check dimensions before asking Unity to decode an external PNG.
+                if (png.Length < 33 || !png.AsSpan(0, ThumbnailHeader.Length).SequenceEqual(ThumbnailHeader) ||
+                    BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(16, 4)) != size ||
+                    BinaryPrimitives.ReadUInt32BigEndian(png.AsSpan(20, 4)) != size)
+                    return null;
+
+                texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+                {
+                    name = Data.displayName + " — miniatura",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                if (!texture.LoadImage(png, markNonReadable: true))
+                    return null;
+                var result = texture;
+                texture = null; // Ownership transfers to the menu.
+                return result;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or UnityException)
+            {
+                return null;
+            }
+            finally
+            {
+                if (texture)
+                    UnityEngine.Object.Destroy(texture);
+            }
         }
 
         internal static string InstallationFolder()
